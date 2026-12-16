@@ -1,6 +1,6 @@
 # @housecrafter/textures
 
-Twenty-six house materials from [ambientCG](https://ambientcg.com) (CC0 1.0, see `CREDITS.md`): real 1K texture maps with their real-world tile size, the surface slots each may go on, and its credit.
+Forty-two house materials from [ambientCG](https://ambientcg.com) (CC0 1.0, see `CREDITS.md`): real 1K texture maps with their real-world tile size, the surface slots each may go on, and its credit.
 
 ```sh
 cd packages/textures && npm install && npm test   # manifest check (Vitest)
@@ -11,7 +11,7 @@ npm run typecheck                                 # tsc --noEmit
 
 `MATERIALS` (`src/materials.ts`) is the catalogue. Each entry is a `MaterialInfo` from `@housecrafter/domain`, so it goes straight into `createMaterialRegistry(MATERIALS)`, plus:
 
-- `maps` — `color`, `normal`, `roughness` and, for 11 of them, `ao`; paths relative to this package, `assets/<id>/<map>.jpg`, all 1024 px wide (some 1024×512).
+- `maps` — `color`, `normal`, `roughness` and, for 22 of them, `ao`; paths relative to this package, `assets/<id>/<map>.jpg`, all 1024 px wide (some 1024×512).
 - `tileSizeMeters: { u, v }` — what one repeat of the maps covers, u along the image width. Repeat = surface size ÷ tile size.
 - `credit` — ambientCG URL, author, license. Show `RECOMMENDED_CREDIT` somewhere in the app.
 
@@ -29,7 +29,7 @@ Normals are the OpenGL variant (`NormalGL`), which Three.js expects.
 
 ## Assets
 
-`scripts/fetch_assets.py <id> …` downloads ambientCG's 1K-JPG set and rewrites only the maps above (colour q82, normal q90, roughness/AO greyscale q80): 10.6 MB for all twenty-six. Tile sizes are ambientCG's published dimensions where it has them; the rest (commented `est.` in the manifest) were sized from brick, plank, slate and board widths in the image.
+`scripts/fetch_assets.py <id> …` downloads ambientCG's 1K-JPG set and rewrites only the maps above (colour q82, normal q90, roughness/AO greyscale q80): 19.5 MB for all forty-two, under 1.5 MB per material (tested). Tile sizes are ambientCG's published dimensions where it has them; the rest (commented `est.` in the manifest) were sized from brick, plank, slate and board widths in the image.
 
 ## Changes from the catalogue proposal
 
@@ -51,3 +51,14 @@ Six materials were added so every surface slot has a real texture:
 - **Tiles 107** (white wall tiles) is now also allowed on `fixture`, for tiled showers and splashbacks.
 
 Every ambientCG `PaintedWood` was looked at and left out: all are weathered, stained boards. Metal 050 A (aluminium) was dropped because its colour map is near-white and reads as white plastic without a metalness map, which this manifest does not carry; Metal 032's grey reads as an aluminium frame either way.
+
+## Second batch
+
+Sixteen more, each colour map looked at first:
+
+- **Façades:** Plaster 002 (white render), Bricks 084 (sandstone rubble), Bricks 060 (white painted brick), Bricks 066 (grey stone blocks).
+- **Roofs:** Roofing Tiles 003 (rectangular slate); Corrugated Steel 005 (galvanised) also on walls.
+- **Floors and wet rooms:** Tiles 136 A (offset kitchen tiles, walls and fixtures), Tiles 071 (hexagon mosaic), Tiles 138 (black slate), Tiles 139 (limestone), Concrete 048 (polished concrete), Wood Floor 066 A (light laminate).
+- **Doors and frames:** Painted Wood 009 C (off-white) and 008 A (blue) on `doorLeaf` and `openingFrame`, the cleanest painted woods ambientCG has; Metal 027 (black powder coat) and Metal 046 A (anthracite) on `openingFrame` and `fixture`.
+
+Left out: Wood Siding 011 (cedar shingles) ships no roughness map, and every other ambientCG siding is mossy; ambientCG has no fibre-cement siding. Metal 030 was swapped for Metal 046 A because its colour map is a near-uniform gradient.
