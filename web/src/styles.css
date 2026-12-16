@@ -150,7 +150,9 @@ input, select, textarea { color: var(--text); background: var(--surface); border
 
 @media (max-width: 720px) {
   .header { gap: 12px; padding: 0 12px; }
-  .nav { gap: 10px; font-size: var(--text-sm); }
+  .nav { gap: 10px; font-size: var(--text-sm); min-width: 0; overflow-x: auto; white-space: nowrap; }
+  .brand, .header-auth { flex: none; }
+  .header-auth { gap: 8px; }
   .panel { top: auto; left: 8px; right: 8px; bottom: 8px; width: auto; max-width: none; height: 60%; }
 }
 
