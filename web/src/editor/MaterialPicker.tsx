@@ -51,6 +51,10 @@ export function MaterialPicker({ catalogue, title, surfaces, slot, onSlot, onPre
     preview.current(undefined);
   }, [slot, inUse]);
   useEffect(() => () => preview.current(undefined), []);
+  // The material in use may sit below the fold of a long list: open on it.
+  useEffect(() => {
+    grid.current?.querySelector(".in-use")?.scrollIntoView({ block: "nearest" });
+  }, [slot, category]);
 
   const fits = useMemo(() => catalogue.materials.filter((m) => m.allowedSlots.includes(surface.slot)), [catalogue, surface.slot]);
   const categories = useMemo(() => [...new Set(fits.map((m) => m.category))], [fits]);

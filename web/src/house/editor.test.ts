@@ -96,6 +96,9 @@ describe("dragging", () => {
     const refused = runAction(actions, house, move.action, move.input({ x: 2, z: 0 }));
     expect(refused.ok ? "" : refused.error.message).toMatch(/clear of the corner/);
     expect(move.ghost({ x: 2, z: 0 })).toMatchObject({ center: [3.45, 1.05, 0], size: [0.9, 2.1, expect.closeTo(0.28)] });
+    // Dragged past the wall's end it stops there, and the refusal names the corner.
+    expect(move.input({ x: 9, z: 0 })).toEqual({ id: "door_1", offset: 3.1 });
+    expect(move.input({ x: -9, z: 0 })).toEqual({ id: "door_1", offset: 0 });
   });
 
   it("moves a fixture over the floor and into the room it is dropped in", () => {

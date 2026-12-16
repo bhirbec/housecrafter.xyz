@@ -127,6 +127,7 @@ export function Editor({ userId }: { userId: string }) {
           selection={selection}
           onSelect={select}
           plan={plan}
+          plain={pickerSlot !== null}
           pick={pick ? { type: pick.type, onPick: onPicked } : null}
           onOpenMaterial={(sel) => {
             setSelection(sel);

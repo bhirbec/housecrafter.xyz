@@ -1,17 +1,6 @@
 import * as THREE from 'three';
 import { MATERIALS_BY_ID, textureUrl, type TextureMaterial } from '@housecrafter/textures';
 
-/** What an unset slot is drawn with; the design view leaves these to the user. */
-export const DEFAULT_MATERIALS = {
-  wall: 'PaintedPlaster017',
-  floor: 'WoodFloor051',
-  roof: 'RoofingTiles014A',
-  leaf: 'Wood049',
-  frame: 'Wood095',
-  stair: 'WoodFloor043',
-  fixture: 'Porcelain001',
-} as const;
-
 /**
  * Builds one `MeshStandardMaterial` per manifest material, its maps repeating once per
  * `tileSizeMeters`. Geometry handed to these materials carries UVs in metres (see `metreBox`).
@@ -52,7 +41,7 @@ export class MaterialLibrary {
     });
   }
 
-  /** A material not from the manifest (glass, ground), disposed with the library. */
+  /** A material not from the manifest (glass, metal, ground), disposed with the library. */
   plain(params: THREE.MeshStandardMaterialParameters): THREE.MeshStandardMaterial {
     const m = new THREE.MeshStandardMaterial(params);
     this.extra.push(m);
@@ -88,6 +77,18 @@ export function metreBox(width: number, height: number, depth: number, u0 = 0, v
     for (let i = face * 4; i < face * 4 + 4; i++) uv.setXY(i, ou + uv.getX(i) * su, ov + uv.getY(i) * sv);
   });
   uv.needsUpdate = true;
+  return g;
+}
+
+/** An upright `CylinderGeometry` whose UVs are in metres: around and up its side, across its caps. */
+export function metreCylinder(diameter: number, height: number): THREE.CylinderGeometry {
+  const g = new THREE.CylinderGeometry(diameter / 2, diameter / 2, height, 20);
+  const uv = g.attributes.uv as THREE.BufferAttribute;
+  const normal = g.attributes.normal as THREE.BufferAttribute;
+  for (let i = 0; i < uv.count; i++) {
+    const cap = Math.abs(normal.getY(i)) > 0.5;
+    uv.setXY(i, uv.getX(i) * (cap ? diameter : Math.PI * diameter), uv.getY(i) * (cap ? diameter : height));
+  }
   return g;
 }
 

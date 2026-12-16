@@ -33,6 +33,11 @@ const rod = (diameter: number, h: number, x: number, y: number, z: number, finis
  * front (where a person stands), so its back goes against a wall.
  */
 export function fixtureParts(f: Pick<Fixture, 'kind' | 'size'>): Part[] {
+  // At the smallest sizes a detail can come out with no height left: it is dropped rather than drawn inside out.
+  return fixtureSolids(f).filter((p) => p.size.every((v) => v > 1e-6));
+}
+
+function fixtureSolids(f: Pick<Fixture, 'kind' | 'size'>): Part[] {
   const { width: W, depth: D, height: H } = f.size;
   const plinth = box(W, 0.1, D - 0.06, 0, 0.05, -0.03, 'dark');
   const worktop = [plinth, box(W, H - 0.14, D - 0.02, 0, 0.1 + (H - 0.14) / 2, -0.01, 'white'), box(W, 0.04, D, 0, H - 0.02, 0)];
@@ -51,8 +56,8 @@ export function fixtureParts(f: Pick<Fixture, 'kind' | 'size'>): Part[] {
         plinth,
         box(W, H - 0.1, D, 0, 0.1 + (H - 0.1) / 2, 0),
         box(0.012, H - 0.2, 0.006, 0, 0.1 + (H - 0.1) / 2, D / 2 + 0.003, 'dark'),
-        box(0.02, 0.25, 0.02, -0.05, H * 0.5, D / 2 + 0.012, 'metal'),
-        box(0.02, 0.25, 0.02, 0.05, H * 0.5, D / 2 + 0.012, 'metal'),
+        box(0.02, Math.min(0.25, H * 0.3), 0.02, -0.05, H * 0.5, D / 2 + 0.012, 'metal'),
+        box(0.02, Math.min(0.25, H * 0.3), 0.02, 0.05, H * 0.5, D / 2 + 0.012, 'metal'),
       ];
     case 'washbasin':
       return [
@@ -109,7 +114,7 @@ export function railingParts(r: Pick<Railing, 'kind' | 'start' | 'end' | 'height
   for (let i = 0; i < posts; i++) parts.push(box(0.07, H, 0.07, 0.035 + ((L - 0.07) * i) / (posts - 1), H / 2, 0));
   if (r.kind === 'fence') {
     const boards = Math.max(2, Math.round(H / 0.3));
-    for (let i = 0; i < boards; i++) parts.push(box(L, 0.12, 0.025, L / 2, (H * (i + 0.6)) / boards, 0.045));
+    for (let i = 0; i < boards; i++) parts.push(box(L, 0.12, 0.025, L / 2, (H * (i + 0.6)) / boards, 0.03));
     return parts;
   }
   parts.push(box(L, 0.05, 0.08, L / 2, H - 0.025, 0), box(L, 0.04, 0.04, L / 2, 0.1, 0));

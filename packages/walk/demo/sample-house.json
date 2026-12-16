@@ -20,5 +20,11 @@
   ],
   "roofs": [{ "id": "roof_1", "levelId": "level_1", "shape": "gable", "pitch": 30, "overhang": 0.3, "material": "RoofingTiles014A" }],
   "stairs": [],
-  "fixtures": []
+  "fixtures": [
+    { "id": "fixture_1", "roomId": "room_2", "kind": "countertop", "position": { "x": 6.2, "z": 0.4 }, "rotation": 0, "size": { "width": 1.2, "depth": 0.6, "height": 0.9 } },
+    { "id": "fixture_2", "roomId": "room_2", "kind": "sink", "position": { "x": 7.2, "z": 0.35 }, "rotation": 0, "size": { "width": 0.6, "depth": 0.5, "height": 0.9 } }
+  ],
+  "columns": [{ "id": "column_1", "levelId": "level_1", "position": { "x": 4, "z": 5.5 }, "shape": "round", "size": 0.25, "height": 2.7 }],
+  "railings": [{ "id": "railing_1", "levelId": "level_1", "kind": "guardrail", "start": { "x": 0, "z": 5.5 }, "end": { "x": 3.8, "z": 5.5 }, "height": 1 }],
+  "chimneys": [{ "id": "chimney_1", "position": { "x": 6, "z": 2 }, "width": 0.6, "depth": 0.6, "height": 1.6 }]
 }

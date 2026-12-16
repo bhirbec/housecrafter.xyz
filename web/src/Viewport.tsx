@@ -41,6 +41,8 @@ interface Props {
   onSelect(selection: Selection | null): void;
   /** Plan view: straight down, roof and ceilings off. */
   plan: boolean;
+  /** No selection tint, so a material being tried shows in its own colours. */
+  plain?: boolean;
   pick?: PickRequest | null;
   /** A double click on a surface asks for its material. */
   onOpenMaterial?(selection: Selection): void;
@@ -76,7 +78,7 @@ interface Status {
 
 /** The house in 3D over a metre grid on green ground: orbit, pan and zoom, click an object or one of its surfaces to select it, drag a selected object to move it. */
 export const Viewport = forwardRef<ViewportHandle, Props>(function Viewport(props, ref) {
-  const { house, catalogue, selection, plan, pick } = props;
+  const { house, catalogue, selection, plan, pick, plain } = props;
   const host = useRef<HTMLDivElement>(null);
   const stage = useRef<Stage | null>(null);
   const live = useRef(props);
@@ -367,9 +369,9 @@ export const Viewport = forwardRef<ViewportHandle, Props>(function Viewport(prop
     const s = stage.current;
     if (!s || dragging.current) return;
     const group = buildHouse(house, catalogue, drawing(house, plan, selection));
-    highlight(group, selection, SELECTED);
+    highlight(group, plain ? null : selection, SELECTED);
     s.setHouse(group);
-  }, [house, catalogue, plan, selection]);
+  }, [house, catalogue, plan, selection, plain]);
 
   const first = useRef(true);
   useEffect(() => {

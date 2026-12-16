@@ -44,8 +44,9 @@ export function moveOf(house: House, id: string): Move | null {
   const opening = house.openings.find((o) => o.id === id);
   const host = opening && house.walls.find((w) => w.id === opening.wallId);
   if (opening && host) {
-    const { dir, rotationY } = frame(host.start, host.end);
-    const offset = (d: Point2) => snap(opening.offset + d.x * dir.x + d.z * dir.z);
+    const { len, dir, rotationY } = frame(host.start, host.end);
+    // Held on the wall: past its ends the action would only say the number is out of range, not which corner is in the way.
+    const offset = (d: Point2) => Math.max(0, Math.min(snap(len - opening.width), snap(opening.offset + d.x * dir.x + d.z * dir.z)));
     const bottom = opening.kind === "window" ? opening.sill : 0;
     return {
       action: "update_opening",
