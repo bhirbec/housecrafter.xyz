@@ -1,0 +1,23 @@
+{
+  "name": "@housecrafter/agent",
+  "version": "0.1.0",
+  "description": "Housecrafter agent loop: runs a model turn through the shared domain actions as one undo step.",
+  "type": "module",
+  "private": true,
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit",
+    "export-tools": "UPDATE_TOOLS=1 vitest run test/tools.test.ts"
+  },
+  "dependencies": {
+    "@housecrafter/domain": "file:../domain"
+  },
+  "devDependencies": {
+    "@types/node": "^24.0.0",
+    "typescript": "^7.0.2",
+    "vitest": "^5.1.2"
+  }
+}
