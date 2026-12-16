@@ -25,6 +25,10 @@ export interface WalkOptions {
   reach?: number;
   /** Called after a door opens or closes. */
   onDoorToggle?: (doorId: string, open: boolean) => void;
+  /** Where the player's feet start on the ground floor and the point they face. Default: `startPoint`, facing the first door. */
+  spawn?: { position: { x: number; z: number }; lookAt?: { x: number; z: number } };
+  /** Eye height above the feet, in metres. Default 1.6. */
+  eyeHeight?: number;
 }
 
 export interface WalkDoor {
@@ -50,6 +54,7 @@ export interface WalkHandle {
 }
 
 const PLAYER_RADIUS = 0.3;
+const EYE_HEIGHT = 1.6;
 // Capsule centre above the feet in marble3's Player: half its 1.0 cylinder plus the radius.
 const FEET_TO_CENTRE = 0.5 + PLAYER_RADIUS;
 const SKY = 0x87ceeb;
@@ -105,7 +110,7 @@ export function mountWalk(container: HTMLElement, house: House, options: WalkOpt
 
   fps.renderer.setClearColor(SKY);
   fps.scene.background = new THREE.Color(SKY);
-  const start = startPoint(house);
+  const start = options.spawn ? { x: options.spawn.position.x, y: 0, z: options.spawn.position.z } : startPoint(house);
   fps.scene.add(defaultLights({ shadowExtent: 30, shadowCenter: new THREE.Vector3(start.x, 0, start.z) }));
   // Under the roof the sun is shadowed and the default ambient alone left white plaster grey.
   fps.scene.add(new THREE.HemisphereLight(0xffffff, 0x8a7d68, 1.2));
@@ -246,9 +251,14 @@ export function mountWalk(container: HTMLElement, house: House, options: WalkOpt
   // The player.
   const camera = new THREE.PerspectiveCamera(70, window.innerWidth / window.innerHeight, 0.05, 1000);
   const player = new Player({ camera, radius: PLAYER_RADIUS, walkSpeed: options.walkSpeed ?? 3, position: { x: start.x, y: start.y + FEET_TO_CENTRE + 0.05, z: start.z } });
-  const firstDoor = doors[0]?.layout.center;
-  camera.position.set(start.x, start.y + 2, start.z);
-  if (firstDoor) camera.lookAt(firstDoor.x, start.y + 1.6, firstDoor.z);
+  const eye = options.eyeHeight ?? EYE_HEIGHT;
+  // Marble3 rides the camera 2 m above the feet and has no option for it; its update reads this field.
+  (player as unknown as { eyeOffset: number }).eyeOffset = eye - FEET_TO_CENTRE;
+  // Its red debug capsule reaches 1.6 m, into a lower eye's view.
+  player.three.visible = false;
+  const facing = options.spawn ? options.spawn.lookAt : doors[0]?.layout.center;
+  camera.position.set(start.x, start.y + eye, start.z);
+  if (facing) camera.lookAt(facing.x, start.y + eye, facing.z);
   fps.add(player);
   const keyboard = player.inputController;
 

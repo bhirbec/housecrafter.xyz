@@ -88,11 +88,22 @@ a { color: #1f5fbf; }
 .agent-actions button:disabled { opacity: 0.5; cursor: not-allowed; }
 
 .stage { flex: 1; min-width: 0; position: relative; display: flex; }
-.mode-toggle { position: absolute; top: 12px; left: 12px; z-index: 20; display: flex; background: #fff; border: 1px solid #c9ced6; border-radius: 6px; overflow: hidden; }
-.mode-toggle button { font: inherit; font-size: 0.85rem; padding: 6px 14px; border: none; background: none; cursor: pointer; }
-.mode-toggle button[aria-pressed="true"] { background: #1f5fbf; color: #fff; }
-.mode-toggle button:disabled { color: #9aa3ad; cursor: not-allowed; }
-/* Marble3 sizes its canvas to the window, so the walk covers it; the toggle stays above. */
-.walk { position: fixed; inset: 0; z-index: 10; background: #87ceeb; }
-.walk-hint, .walk-error { position: absolute; top: 12px; left: 50%; transform: translateX(-50%); z-index: 11; margin: 0; padding: 6px 12px; border-radius: 6px; background: rgba(0, 0, 0, 0.55); color: #fff; font-size: 0.85rem; pointer-events: none; }
-.walk-error { top: 48px; background: #b42318; }
+.play-button { position: absolute; top: 12px; left: 12px; z-index: 5; font: inherit; font-weight: 600; padding: 8px 18px; border: none; border-radius: 6px; background: #1a7f37; color: #fff; box-shadow: 0 1px 4px rgba(0, 0, 0, 0.25); cursor: pointer; }
+.play-button:disabled { background: #9aa3ad; cursor: not-allowed; }
+.play-place { position: absolute; inset: 0; z-index: 10; display: flex; flex-direction: column; background: #6abf4b; }
+.play-plan { flex: 1; min-height: 0; width: 100%; cursor: crosshair; }
+.play-bar { display: flex; align-items: center; gap: 8px; padding: 8px 12px; background: rgba(0, 0, 0, 0.6); color: #fff; font-size: 0.85rem; }
+.play-bar span { flex: 1; }
+.play-bar button { font: inherit; border: 1px solid #c9ced6; background: #fff; color: #1d2733; border-radius: 6px; padding: 4px 12px; cursor: pointer; }
+.play-bar button.primary { background: #1a7f37; border-color: #1a7f37; color: #fff; }
+.play-marker circle { stroke: #fff; stroke-width: 0.06; }
+.play-marker line { stroke: #fff; stroke-width: 0.1; stroke-linecap: round; }
+.play-marker.suggested circle { fill: #1f5fbf; }
+.play-marker.ghost { opacity: 0.7; }
+.play-marker.ghost circle { fill: #1a7f37; }
+.play-marker.refused circle { fill: #b42318; }
+.play-message { position: absolute; bottom: 16px; left: 50%; transform: translateX(-50%); margin: 0; padding: 6px 12px; border-radius: 6px; background: #b42318; color: #fff; font-size: 0.85rem; pointer-events: none; }
+/* Marble3 sizes its canvas to the window, so the walk covers it. */
+.walk { position: fixed; inset: 0; z-index: 30; background: #87ceeb; }
+.walk-bar { position: absolute; top: 12px; left: 50%; transform: translateX(-50%); z-index: 11; border-radius: 6px; }
+.walk-error { position: absolute; top: 60px; left: 50%; transform: translateX(-50%); z-index: 11; margin: 0; padding: 6px 12px; border-radius: 6px; background: #b42318; color: #fff; font-size: 0.85rem; pointer-events: none; }
