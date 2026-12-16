@@ -140,6 +140,37 @@ describe('stairs and roof', () => {
     expect(state.roofs[0]).toMatchObject({ levelId: 'level_1', pitch: 0 });
     expect(errorOf(run(state, 'update_roof', { id: state.roofs[0]!.id, pitch: 20 })).code).toBe('out_of_range');
   });
+
+  it('puts the roof on the highest level with walls, not on an empty level above', () => {
+    const twoLevels = ok(oneRoom(), 'add_level', { name: 'First floor' }).state;
+    const roofed = ok(twoLevels, 'set_roof', {}).state;
+    expect(roofed.roofs[0]).toMatchObject({ levelId: 'level_1' });
+    expect(ok(roofed, 'update_roof', { id: roofed.roofs[0]!.id, overhang: 0.5 }).state.roofs[0]).toMatchObject({ levelId: 'level_1' });
+    expect(ok(roofed, 'remove_roof', {}).state.roofs).toEqual([]);
+  });
+
+  it('refuses a roof while the house has no walls', () => {
+    const twoLevels = ok(createHouse(), 'add_level', {}).state;
+    expect(errorOf(run(twoLevels, 'set_roof', {})).code).toBe('conflict');
+  });
+
+  it('moves a new roof up once the level above has walls', () => {
+    const twoLevels = ok(oneRoom(), 'add_level', { name: 'First floor' }).state;
+    const roofed = ok(twoLevels, 'set_roof', {}).state;
+    const upstairs = { name: 'Bedroom', levelId: 'level_2', rect: { x: 0, z: 0, width: 4, depth: 4 } };
+    expect(errorOf(run(roofed, 'add_room', upstairs)).code).toBe('conflict');
+    const built = ok(ok(roofed, 'remove_roof', {}).state, 'add_room', upstairs).state;
+    expect(ok(built, 'set_roof', {}).state.roofs[0]).toMatchObject({ levelId: 'level_2' });
+  });
+
+  it('reports a roof whose level has no walls', () => {
+    const twoLevels = ok(oneRoom(), 'add_level', {}).state;
+    const floating = { ...twoLevels, roofs: [{ id: 'roof_1', levelId: 'level_2', shape: 'flat' as const, pitch: 0, overhang: 0.3 }] };
+    expect(validateHouse(floating)).toMatchObject([{ code: 'conflict', ids: ['roof_1'], field: 'levelId' }]);
+    expect(ok(floating, 'set_roof', {}).state.roofs).toMatchObject([{ id: 'roof_1', levelId: 'level_1' }]);
+    const bare = { ...createHouse(), roofs: floating.roofs.map((r) => ({ ...r, levelId: 'level_1' })) };
+    expect(validateHouse(bare)).toMatchObject([{ code: 'conflict', ids: ['roof_1'] }]);
+  });
 });
 
 describe('fixtures', () => {

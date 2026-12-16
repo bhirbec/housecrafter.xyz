@@ -1,4 +1,4 @@
-import { LIMITS, levelsByElevation, nextId, topLevel } from '../house.ts';
+import { LIMITS, levelsByElevation, nextId, roofLevel } from '../house.ts';
 import type { Fixture, FixtureKind, Point2, Roof, Size3, Stair } from '../types.ts';
 import { FIXTURE_KINDS } from '../types.ts';
 import { S, commit, defineAction, defined, fail, findById, isFailure, replace } from './common.ts';
@@ -13,11 +13,12 @@ type RoofInput = { shape?: Roof['shape']; pitch?: number; overhang?: number };
 
 export const setRoof = defineAction<RoofInput>({
   name: 'set_roof',
-  description: 'Put a roof on the top level, replacing the roof already there.',
+  description: 'Put a roof on the highest level that has walls, replacing the house’s roof. Refused while the house has no walls.',
   input_schema: S.object(roofFields),
   apply(state, input) {
-    const level = topLevel(state);
-    const old = state.roofs.find((r) => r.levelId === level.id);
+    const level = roofLevel(state);
+    if (!level) return fail('conflict', 'A roof sits on walls; add walls before setting a roof');
+    const old = state.roofs.find((r) => r.levelId === level.id) ?? state.roofs[0];
     const shape = input.shape ?? 'gable';
     const roof: Roof = {
       id: old?.id ?? nextId(state, 'roof'),
@@ -38,12 +39,14 @@ export const setRoof = defineAction<RoofInput>({
 
 export const updateRoof = defineAction<{ id: string } & RoofInput>({
   name: 'update_roof',
-  description: 'Change a roof’s shape, pitch or overhang. Switching to flat sets the pitch to 0.',
+  description: 'Change a roof’s shape, pitch or overhang. Switching to flat sets the pitch to 0. The roof stays on the highest level that has walls.',
   input_schema: S.object({ id: S.id('Roof id.'), ...roofFields }, ['id']),
   apply(state, { id, ...patch }) {
     const roof = findById(state.roofs, id, 'roof');
     if (isFailure(roof)) return roof;
-    const next = { ...roof, ...defined(patch) };
+    const level = roofLevel(state);
+    if (!level) return fail('conflict', 'A roof sits on walls; add walls before changing the roof', 'id');
+    const next = { ...roof, ...defined(patch), levelId: level.id };
     if (patch.shape === 'flat' && patch.pitch === undefined) next.pitch = 0;
     if (patch.shape === 'gable' && patch.pitch === undefined && roof.shape === 'flat') next.pitch = 35;
     return commit(state, { ...state, roofs: replace(state.roofs, next) }, [{ text: `Updated roof ${id}`, ids: [id] }], [id]);
@@ -52,10 +55,10 @@ export const updateRoof = defineAction<{ id: string } & RoofInput>({
 
 export const removeRoof = defineAction<{ id?: string }>({
   name: 'remove_roof',
-  description: 'Remove the roof (by id, or the top level’s roof).',
-  input_schema: S.object({ id: S.id('Roof id; defaults to the top level’s roof.') }),
+  description: 'Remove the roof (by id, or the house’s roof).',
+  input_schema: S.object({ id: S.id('Roof id; defaults to the house’s roof.') }),
   apply(state, { id }) {
-    const roof = id ? state.roofs.find((r) => r.id === id) : state.roofs.find((r) => r.levelId === topLevel(state).id);
+    const roof = id ? state.roofs.find((r) => r.id === id) : state.roofs[0];
     if (!roof) return fail('not_found', id ? `No roof ${id}` : 'The house has no roof', 'id');
     return commit(state, { ...state, roofs: state.roofs.filter((r) => r.id !== roof.id) }, [{ text: `Removed roof ${roof.id}`, ids: [roof.id] }]);
   },
