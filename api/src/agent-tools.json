@@ -564,7 +564,7 @@
     "type": "function",
     "function": {
       "name": "set_roof",
-      "description": "Put a roof on the top level, replacing the roof already there.",
+      "description": "Put a roof on the highest level that has walls, replacing the house’s roof. Refused while the house has no walls.",
       "parameters": {
         "type": "object",
         "properties": {
@@ -597,7 +597,7 @@
     "type": "function",
     "function": {
       "name": "update_roof",
-      "description": "Change a roof’s shape, pitch or overhang. Switching to flat sets the pitch to 0.",
+      "description": "Change a roof’s shape, pitch or overhang. Switching to flat sets the pitch to 0. The roof stays on the highest level that has walls.",
       "parameters": {
         "type": "object",
         "properties": {
@@ -636,13 +636,13 @@
     "type": "function",
     "function": {
       "name": "remove_roof",
-      "description": "Remove the roof (by id, or the top level’s roof).",
+      "description": "Remove the roof (by id, or the house’s roof).",
       "parameters": {
         "type": "object",
         "properties": {
           "id": {
             "type": "string",
-            "description": "Roof id; defaults to the top level’s roof."
+            "description": "Roof id; defaults to the house’s roof."
           }
         },
         "required": [],

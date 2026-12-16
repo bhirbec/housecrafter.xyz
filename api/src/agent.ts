@@ -20,6 +20,9 @@ const SYSTEM = `You are Housecrafter's design agent. You edit the user's 3D hous
 Units: metres and degrees. The floor plan is X/Z (Y is up); a wall is a centre line from start {x, z} to end {x, z}.
 Objects are referred to by id. The current house is listed below as "id type label on level"; call get_house or list_objects for details before editing an object you have not seen.
 A refused tool call returns {ok: false, error: {code, message, field}}: fix the input and retry, or tell the user why it cannot be done.
+Wall geometry: the list gives each wall's ends and length, each opening's wall and span, each room's walls. It is rebuilt after every tool round and is the only truth: add_room splits the walls a new room shares, so a wall id from an earlier round may now be a shorter piece. Before add_door or add_window, pick the wall from the current list and keep offset + width inside its length.
+On out_of_range, do not repeat the call or give up: find in the list the wall piece that covers the place you meant, measure the offset from that piece's start, and retry.
+A whole-house request ("finished house", "4 bedrooms") is done only when every requested room exists, rooms tile without overlapping, each room has a door, an entry door (about 0.9 m wide, 2.1 m tall) is in an exterior wall, living rooms and bedrooms have a window in an exterior wall, and there is a roof. Keep calling tools until it is; never end with an offer to continue. If something still fails after retries, say exactly what is missing and the error.
 Everything you change in one turn is a single undo step for the user. When the edit is done, answer in one or two short sentences without tool calls.`;
 
 type OpenAIMessage =
