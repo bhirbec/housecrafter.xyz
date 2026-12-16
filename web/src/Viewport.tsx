@@ -47,7 +47,8 @@ export function Viewport({ house, catalogue, selectedId, onSelect }: Props) {
     scene.add(sun);
 
     const groundGeometry = new THREE.PlaneGeometry(4000, 4000);
-    const groundMaterial = new THREE.MeshLambertMaterial({ color: GROUND });
+    // Kept out of the depth buffer: 5 mm under the grid it lost the depth test across whole triangles (#1423).
+    const groundMaterial = new THREE.MeshLambertMaterial({ color: GROUND, depthWrite: false });
     const ground = new THREE.Mesh(groundGeometry, groundMaterial);
     ground.rotation.x = -Math.PI / 2;
     scene.add(ground);
@@ -91,10 +92,16 @@ export function Viewport({ house, catalogue, selectedId, onSelect }: Props) {
     };
     stage.current = s;
     onTextureLoad(s.render);
-    controls.addEventListener("change", s.render);
+    // OrbitControls also updates on every pointermove; drawing on "change" rendered twice per frame while dragging.
+    let dirty = false;
+    controls.addEventListener("change", () => (dirty = true));
     // Damping keeps the view moving after the pointer lets go, so the controls need a frame loop.
     let frame = requestAnimationFrame(function tick() {
       controls.update();
+      if (dirty) {
+        dirty = false;
+        s.render();
+      }
       frame = requestAnimationFrame(tick);
     });
 
