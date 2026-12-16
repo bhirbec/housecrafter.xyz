@@ -4,7 +4,7 @@ import { TEXTURE_BASE } from "../house/materials";
 /** What the app uses of `@housecrafter/walk`'s handle. */
 export interface WalkMount {
   dispose(): void;
-  fps: { renderer: { forceContextLoss(): void } };
+  fps: { renderer: { forceContextLoss(): void; domElement: { remove(): void } } };
 }
 
 export type MountWalk = (container: HTMLElement, house: House, options: { textureBaseUrl: string }) => WalkMount;
@@ -32,6 +32,8 @@ export function createWalkSession(load: () => Promise<MountWalk>) {
     if (!w) return;
     w.dispose();
     w.fps.renderer.forceContextLoss();
+    // DevTools keeps the canvas while its WebGL warnings sit in the console; detached, it no longer holds the game.
+    w.fps.renderer.domElement.remove();
   }
 
   async function start(container: HTMLElement, house: House): Promise<boolean> {

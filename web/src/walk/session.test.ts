@@ -8,7 +8,7 @@ function fakeMount() {
   const mount = vi.fn<MountWalk>(() => {
     const w = { dispose: vi.fn(), contextLost: vi.fn() };
     walks.push(w);
-    return { dispose: w.dispose, fps: { renderer: { forceContextLoss: w.contextLost } } };
+    return { dispose: w.dispose, fps: { renderer: { forceContextLoss: w.contextLost, domElement: { remove() {} } } } };
   });
   return { mount, walks, load: () => Promise.resolve(mount) };
 }

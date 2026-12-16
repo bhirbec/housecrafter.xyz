@@ -32,7 +32,7 @@ export function WalkView({ house, onExit }: { house: House; onExit(): void }) {
   return (
     <div ref={host} className="walk" data-testid="walk">
       <p className="walk-hint">
-        {touch ? "Left stick walks, drag to look" : "Click, then WASD to walk and the mouse to look"} · Esc returns to Design
+        {touch ? "Left stick walks, drag to look · Design returns to the editor" : "Esc with the mouse free returns to Design"}
       </p>
       {error && <p className="walk-error">Walk mode failed to start: {error}</p>}
     </div>
