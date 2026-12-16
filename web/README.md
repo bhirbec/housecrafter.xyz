@@ -32,13 +32,14 @@ The browser holds no model key and there is no `VITE_*` variable for one. Withou
 
 `npm run build` writes a static site to `dist/`, to be served from the site root (`https://housecrafter.xyz/`): asset URLs are absolute (`/assets/…`, `/textures/…`, `/favicon.svg`). Set `VITE_CLERK_PUBLISHABLE_KEY` at build time; it is baked into the bundle.
 
-Routing happens in the browser, so **every client route must fall back to `index.html`** with status 200: `/`, `/app`, `/credits`, `/privacy`, `/terms`, `/sign-in/*`, `/sign-up/*`, and any unknown path (the app draws its own 404). Files that exist under `dist/` are served as they are. Locally: `npx serve -s dist` or `npm run preview`. On S3 + CloudFront, map 403 and 404 to `/index.html` with response 200.
+Routing happens in the browser, so **every client route must fall back to `index.html`** with status 200: `/`, `/app`, `/blog`, `/blog/*`, `/credits`, `/privacy`, `/terms`, `/sign-in/*`, `/sign-up/*`, and any unknown path (the app draws its own 404). Files that exist under `dist/` are served as they are. Locally: `npx serve -s dist` or `npm run preview`. On S3 + CloudFront, map 403 and 404 to `/index.html` with response 200.
 
 ## What works
 
 - `/`: the pitch, a link to `/app`, and a header with Home / App / Credits.
 - `/privacy` and `/terms`: what the app stores and the plain terms, contact `dev@squad33.ai`.
-- A footer on every page links Home, App, Credits, Privacy and Terms; unknown paths get an in-app "Page not found".
+- `/blog` and `/blog/:slug`: the technical blog (`src/blog/`), three articles with Mermaid diagrams; the blog and Mermaid are separate lazy chunks.
+- A footer on every page links Home, App, Blog, Credits, Privacy and Terms; unknown paths get an in-app "Page not found".
 - `/credits`: every texture the app ships (from `@housecrafter/textures`) with its ambientCG link, author and CC0 licence.
 - `/app`: signed-out visitors get Clerk's sign-in (with its link to sign up). Signed-in users get the workspace and a Sign out button in the header. `/sign-in` and `/sign-up` are Clerk's own pages.
 - With no key, `/app` says "Clerk is not configured". There is no other way in.
