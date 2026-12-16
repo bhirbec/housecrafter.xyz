@@ -1,0 +1,30 @@
+# @housecrafter/domain
+
+The house model and the one set of actions that both the CAD panel and the AI agent call. Pure TypeScript: no DOM, no Three.js, no network, no storage.
+
+```sh
+cd packages/domain && npm install && npm test   # Vitest
+npm run typecheck                               # tsc --noEmit
+```
+
+## Model
+
+Metres and degrees; Y up, floor plan on X/Z; ids like `wall_1`. `House { schemaVersion: 1, levels, walls, rooms, openings, roofs, stairs, fixtures }`, objects referring to each other by id. Types are in `src/types.ts`, bounds in `LIMITS` (`src/house.ts`).
+
+## Actions
+
+```ts
+import { createActions, createHouse, createMaterialRegistry, History } from '@housecrafter/domain';
+
+const actions = createActions({ materials: createMaterialRegistry(catalogue) });
+const r = actions.add_room.run(createHouse(), { name: 'Kitchen', usage: 'kitchen', rect: { x: 0, z: 0, width: 4, depth: 3 } });
+// r = { ok: true, state, changes: [{ text, ids }], select } | { ok: false, error: { code, message, field? } }
+```
+
+Each action is `{ name, description, input_schema, run(state, input) }`; `input_schema` is a JSON Schema object usable as an agent tool definition. `run` checks the input against that schema, builds a new state and accepts it only if `validateHouse` finds no new problem — so every invariant lives in `src/validate.ts`, and a failure returns the state untouched. Read actions (`get_house`, `list_objects`, `validate_house`) return their answer in `data`.
+
+- `add_room` takes `wallIds` or `rect`. A rectangle reuses walls already on its sides, splitting a longer collinear wall where it sticks out, so a wall between two rooms is one object.
+- `update_wall` drags walls joined at a moved end along with it, so rooms stay closed.
+- `apply_material(target, slot, materialId)` checks the material against the catalogue passed to `createActions`; `materialId: null` clears a slot. `SurfaceSlot` adds `stair` and `fixture` to the PRD's list.
+
+`History` gives undo/redo over the immutable states; `history.group(fn)` (or `beginGroup`/`endGroup`) makes one agent turn a single undo step. `serialize`/`deserialize` give the save format; `deserialize` refuses another `schemaVersion` or an invalid house.
