@@ -1,10 +1,10 @@
 import { LIMITS, levelsByElevation, nextId, roofLevel } from '../house.ts';
-import type { Fixture, FixtureKind, Point2, Roof, Size3, Stair } from '../types.ts';
-import { FIXTURE_KINDS } from '../types.ts';
+import type { Change, Fixture, FixtureKind, Point2, Roof, Size3, Stair } from '../types.ts';
+import { FIXTURE_KINDS, ROOF_SHAPES } from '../types.ts';
 import { S, commit, defineAction, defined, fail, findById, isFailure, replace } from './common.ts';
 
 const roofFields = {
-  shape: { type: 'string', enum: ['flat', 'gable'] },
+  shape: { type: 'string', enum: ROOF_SHAPES, description: 'gable: two slopes and a ridge; hip: four slopes; flat: a slab.' },
   pitch: S.num('Degrees; 0 for a flat roof.', 0, LIMITS.gablePitch.max),
   overhang: S.num('How far the roof sticks out past the walls, m.', LIMITS.roofOverhang.min, LIMITS.roofOverhang.max),
 } as const;
@@ -39,7 +39,7 @@ export const setRoof = defineAction<RoofInput>({
 
 export const updateRoof = defineAction<{ id: string } & RoofInput>({
   name: 'update_roof',
-  description: 'Change a roof’s shape, pitch or overhang. Switching to flat sets the pitch to 0. The roof stays on the highest level that has walls.',
+  description: 'Change a roof’s shape (flat, gable, hip), pitch or overhang. Switching to flat sets the pitch to 0. The roof stays on the highest level that has walls.',
   input_schema: S.object({ id: S.id('Roof id.'), ...roofFields }, ['id']),
   apply(state, { id, ...patch }) {
     const roof = findById(state.roofs, id, 'roof');
@@ -48,19 +48,23 @@ export const updateRoof = defineAction<{ id: string } & RoofInput>({
     if (!level) return fail('conflict', 'A roof sits on walls; add walls before changing the roof', 'id');
     const next = { ...roof, ...defined(patch), levelId: level.id };
     if (patch.shape === 'flat' && patch.pitch === undefined) next.pitch = 0;
-    if (patch.shape === 'gable' && patch.pitch === undefined && roof.shape === 'flat') next.pitch = 35;
+    if (patch.shape && patch.shape !== 'flat' && patch.pitch === undefined && roof.shape === 'flat') next.pitch = 35;
     return commit(state, { ...state, roofs: replace(state.roofs, next) }, [{ text: `Updated roof ${id}`, ids: [id] }], [id]);
   },
 });
 
 export const removeRoof = defineAction<{ id?: string }>({
   name: 'remove_roof',
-  description: 'Remove the roof (by id, or the house’s roof).',
+  description: 'Remove the roof (by id, or the house’s roof), and the chimneys standing on it.',
   input_schema: S.object({ id: S.id('Roof id; defaults to the house’s roof.') }),
   apply(state, { id }) {
     const roof = id ? state.roofs.find((r) => r.id === id) : state.roofs[0];
     if (!roof) return fail('not_found', id ? `No roof ${id}` : 'The house has no roof', 'id');
-    return commit(state, { ...state, roofs: state.roofs.filter((r) => r.id !== roof.id) }, [{ text: `Removed roof ${roof.id}`, ids: [roof.id] }]);
+    const roofs = state.roofs.filter((r) => r.id !== roof.id);
+    const changes: Change[] = [{ text: `Removed roof ${roof.id}`, ids: [roof.id] }];
+    const chimneys = roofs.length ? [] : state.chimneys.map((c) => c.id);
+    if (chimneys.length) changes.push({ text: `Removed chimneys ${chimneys.join(', ')}`, ids: chimneys });
+    return commit(state, { ...state, roofs, chimneys: roofs.length ? state.chimneys : [] }, changes);
   },
 });
 
@@ -127,12 +131,14 @@ export const deleteStair = defineAction<{ id: string }>({
   },
 });
 
-const DEFAULT_SIZES: Record<FixtureKind, Size3> = {
+export const FIXTURE_SIZES: Record<FixtureKind, Size3> = {
   countertop: { width: 1.2, depth: 0.6, height: 0.9 },
   sink: { width: 0.6, depth: 0.5, height: 0.9 },
+  cabinet: { width: 0.6, depth: 0.6, height: 2.1 },
   washbasin: { width: 0.6, depth: 0.45, height: 0.85 },
   shower: { width: 0.9, depth: 0.9, height: 2 },
   bathtub: { width: 1.7, depth: 0.75, height: 0.55 },
+  wc: { width: 0.4, depth: 0.7, height: 0.8 },
 };
 
 const sizeSchema = {
@@ -157,7 +163,7 @@ type FixtureInput = { position?: Point2; rotation?: number; size?: Partial<Size3
 export const addFixture = defineAction<{ roomId: string; kind: FixtureKind; position: Point2 } & FixtureInput>({
   name: 'add_fixture',
   description:
-    'Add a countertop, sink, washbasin, shower or bathtub to a room. Its footprint must be inside the room and clear of every wall.',
+    'Add fixed kitchen or bathroom equipment to a room: countertop, sink, cabinet (tall built-in), washbasin, shower, bathtub or wc. Its footprint must be inside the room and clear of every wall; at rotation 0 its back is towards -Z.',
   input_schema: S.object(
     { roomId: S.id('Room id.'), kind: { type: 'string', enum: FIXTURE_KINDS }, ...fixtureFields },
     ['roomId', 'kind', 'position'],
@@ -171,7 +177,7 @@ export const addFixture = defineAction<{ roomId: string; kind: FixtureKind; posi
       kind: input.kind,
       position: input.position,
       rotation: input.rotation ?? 0,
-      size: { ...DEFAULT_SIZES[input.kind], ...defined(input.size ?? {}) },
+      size: { ...FIXTURE_SIZES[input.kind], ...defined(input.size ?? {}) },
     };
     return commit(
       state,

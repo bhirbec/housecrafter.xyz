@@ -1,4 +1,6 @@
 import { SURFACE_SLOTS, checkMaterial, type SurfaceSlot } from '../materials.ts';
+import { designWarnings } from '../design.ts';
+import { OBJECT_TYPES } from '../types.ts';
 import type { House, Id, MaterialRef, ObjectType } from '../types.ts';
 import { validateHouse } from '../validate.ts';
 import { S, commit, defineAction, fail, read } from './common.ts';
@@ -17,7 +19,10 @@ function withMaterial(house: House, id: Id, slot: SurfaceSlot, mat: MaterialRef 
   const roof = house.roofs.find((r) => r.id === id);
   const stair = house.stairs.find((s) => s.id === id);
   const fixture = house.fixtures.find((f) => f.id === id);
-  if (!wall && !room && !opening && !roof && !stair && !fixture) return 'missing';
+  const column = house.columns.find((c) => c.id === id);
+  const railing = house.railings.find((r) => r.id === id);
+  const chimney = house.chimneys.find((c) => c.id === id);
+  if (!wall && !room && !opening && !roof && !stair && !fixture && !column && !railing && !chimney) return 'missing';
   const map = <T extends { id: Id }>(list: T[], fn: (o: T) => T) => list.map((o) => (o.id === id ? fn(o) : o));
 
   switch (slot) {
@@ -42,16 +47,22 @@ function withMaterial(house: House, id: Id, slot: SurfaceSlot, mat: MaterialRef 
       return stair ? { ...house, stairs: map(house.stairs, (s) => set(s, 'material', mat)) } : null;
     case 'fixture':
       return fixture ? { ...house, fixtures: map(house.fixtures, (f) => set(f, 'material', mat)) } : null;
+    case 'column':
+      return column ? { ...house, columns: map(house.columns, (c) => set(c, 'material', mat)) } : null;
+    case 'railing':
+      return railing ? { ...house, railings: map(house.railings, (r) => set(r, 'material', mat)) } : null;
+    case 'chimney':
+      return chimney ? { ...house, chimneys: map(house.chimneys, (c) => set(c, 'material', mat)) } : null;
   }
 }
 
 export const applyMaterial = defineAction<{ target: Id; slot: SurfaceSlot; materialId: MaterialRef | null }>({
   name: 'apply_material',
   description:
-    'Put a material on one surface of an object, or clear it with materialId null. Slots: wallLeft/wallRight (wall), roomFloor/roomCeiling (room), roof, openingFrame (door or window), doorLeaf (door), stair, fixture.',
+    'Put a material on one surface of an object, or clear it with materialId null. Slots: wallLeft/wallRight (a wall’s two faces), roomFloor/roomCeiling (room), roof, openingFrame (door or window), doorLeaf (door), stair, fixture, column, railing, chimney. Take materialId from list_materials; a material that does not fit the slot is refused.',
   input_schema: S.object(
     {
-      target: S.id('Id of the wall, room, opening, roof, stair or fixture.'),
+      target: S.id('Id of the wall, room, opening, roof, stair, fixture, column, railing or chimney.'),
       slot: { type: 'string', enum: SURFACE_SLOTS },
       materialId: { type: ['string', 'null'], description: 'Material id from the catalogue, or null to clear.' },
     },
@@ -66,7 +77,8 @@ export const applyMaterial = defineAction<{ target: Id; slot: SurfaceSlot; mater
     const next = withMaterial(state, target, slot, materialId ?? undefined);
     if (next === 'missing') return fail('not_found', `No object ${target}`, 'target');
     if (!next) return fail('unsupported', `${target} has no ${slot} surface`, 'slot');
-    const text = materialId ? `Applied ${materialId} to ${target} ${slot}` : `Cleared ${slot} material of ${target}`;
+    const name = materialId ? (ctx.materials?.get(materialId)?.name ?? materialId) : '';
+    const text = materialId ? `Applied ${name} to ${target} ${slot}` : `Cleared ${slot} material of ${target}`;
     return commit(state, next, [{ text, ids: [target] }], [target]);
   },
 });
@@ -98,6 +110,9 @@ export function summarize(house: House): ObjectSummary[] {
     ...house.roofs.map((r) => withLevel({ id: r.id, type: 'roof', label: `${r.shape} roof` }, r.levelId)),
     ...house.stairs.map((s) => withLevel({ id: s.id, type: 'stair', label: 'stair' }, s.fromLevelId)),
     ...house.fixtures.map((f) => withLevel({ id: f.id, type: 'fixture', label: f.kind }, roomLevel.get(f.roomId))),
+    ...house.columns.map((c) => withLevel({ id: c.id, type: 'column', label: `${c.shape} column` }, c.levelId)),
+    ...house.railings.map((r) => withLevel({ id: r.id, type: 'railing', label: r.kind }, r.levelId)),
+    ...house.chimneys.map((c) => withLevel({ id: c.id, type: 'chimney', label: 'chimney' }, house.roofs[0]?.levelId)),
   ];
 }
 
@@ -105,7 +120,7 @@ export const listObjects = defineAction<{ type?: ObjectType; levelId?: Id }>({
   name: 'list_objects',
   description: 'List objects as {id, type, label, levelId}, optionally filtered by type or level.',
   input_schema: S.object({
-    type: { type: 'string', enum: ['level', 'wall', 'room', 'opening', 'roof', 'stair', 'fixture'] },
+    type: { type: 'string', enum: OBJECT_TYPES },
     levelId: S.id('Only objects on this level.'),
   }),
   apply: (state, { type, levelId }) =>
@@ -117,10 +132,22 @@ export const listObjects = defineAction<{ type?: ObjectType; levelId?: Id }>({
 
 export const validateHouseAction = defineAction<Record<string, never>>({
   name: 'validate_house',
-  description: 'Check every invariant of the house and list what is broken.',
+  description:
+    'Check the house. `issues` are broken invariants (valid is false). `warnings` are design gaps in a house that is still valid: a room with no door or that cannot be reached, no entry door, a window in an interior wall, overlapping rooms, no roof, a fixture in the wrong kind of room.',
   input_schema: S.object({}),
   apply(state) {
     const issues = validateHouse(state);
-    return read(state, { valid: issues.length === 0, issues });
+    return read(state, { valid: issues.length === 0, issues, warnings: designWarnings(state) });
   },
+});
+
+export const listMaterials = defineAction<{ slot?: SurfaceSlot }>({
+  name: 'list_materials',
+  description: 'List the material catalogue as {id, name, category, allowedSlots}, optionally only the materials that fit one slot.',
+  input_schema: S.object({ slot: { type: 'string', enum: SURFACE_SLOTS, description: 'Only materials allowed on this slot.' } }),
+  apply: (state, { slot }, ctx) =>
+    read(
+      state,
+      [...(ctx.materials?.values() ?? [])].filter((mat) => !slot || mat.allowedSlots.includes(slot)),
+    ),
 });

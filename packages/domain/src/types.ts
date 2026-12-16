@@ -81,11 +81,13 @@ export interface Window extends OpeningBase {
 
 export type Opening = Door | Window;
 
+export const ROOF_SHAPES = ['flat', 'gable', 'hip'] as const;
+
 export interface Roof {
   id: Id;
   /** Always the highest level with walls (`roofLevel`): the roof sits on its walls. */
   levelId: Id;
-  shape: 'flat' | 'gable';
+  shape: (typeof ROOF_SHAPES)[number];
   pitch: number;
   overhang: number;
   material?: MaterialRef;
@@ -106,7 +108,7 @@ export interface Stair {
   material?: MaterialRef;
 }
 
-export const FIXTURE_KINDS = ['countertop', 'sink', 'washbasin', 'shower', 'bathtub'] as const;
+export const FIXTURE_KINDS = ['countertop', 'sink', 'cabinet', 'washbasin', 'shower', 'bathtub', 'wc'] as const;
 export type FixtureKind = (typeof FIXTURE_KINDS)[number];
 
 export interface Size3 {
@@ -129,6 +131,46 @@ export interface Fixture {
   material?: MaterialRef;
 }
 
+/** A free-standing post carrying a porch, a beam or a floor above. */
+export interface Column {
+  id: Id;
+  levelId: Id;
+  /** Centre of the footprint. */
+  position: Point2;
+  shape: 'square' | 'round';
+  /** Side of a square post, diameter of a round one. */
+  size: number;
+  height: number;
+  material?: MaterialRef;
+}
+
+export const RAILING_KINDS = ['guardrail', 'fence'] as const;
+
+/** A guardrail (posts, top rail and balusters) or a board fence along a straight line. */
+export interface Railing {
+  id: Id;
+  levelId: Id;
+  kind: (typeof RAILING_KINDS)[number];
+  start: Point2;
+  end: Point2;
+  height: number;
+  material?: MaterialRef;
+}
+
+/** A chimney stack rising through the roof. */
+export interface Chimney {
+  id: Id;
+  /** Centre of the stack on the plan, inside the roof level's walls. */
+  position: Point2;
+  /** Along X. */
+  width: number;
+  /** Along Z. */
+  depth: number;
+  /** Height above the top of the roof level's walls. */
+  height: number;
+  material?: MaterialRef;
+}
+
 export interface House {
   schemaVersion: 1;
   levels: Level[];
@@ -138,9 +180,13 @@ export interface House {
   roofs: Roof[];
   stairs: Stair[];
   fixtures: Fixture[];
+  columns: Column[];
+  railings: Railing[];
+  chimneys: Chimney[];
 }
 
-export type ObjectType = 'level' | 'wall' | 'room' | 'opening' | 'roof' | 'stair' | 'fixture';
+export const OBJECT_TYPES = ['level', 'wall', 'room', 'opening', 'roof', 'stair', 'fixture', 'column', 'railing', 'chimney'] as const;
+export type ObjectType = (typeof OBJECT_TYPES)[number];
 
 export type ErrorCode = 'invalid_input' | 'not_found' | 'out_of_range' | 'conflict' | 'unsupported';
 

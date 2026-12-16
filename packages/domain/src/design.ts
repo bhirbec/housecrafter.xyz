@@ -1,0 +1,156 @@
+// Design gaps of a house that is still valid: what a person or the agent should look at before
+// calling it finished. Nothing here refuses an edit.
+import { pointInPolygon, wallLength } from './geometry.ts';
+import { levelsByElevation } from './house.ts';
+import type { FixtureKind, House, Id, Opening, Point2, RoomUsage } from './types.ts';
+import { roomPolygon } from './validate.ts';
+
+export interface DesignWarning {
+  kind: 'no_entry_door' | 'room_without_door' | 'unreachable_room' | 'interior_window' | 'room_overlap' | 'no_roof' | 'fixture_room';
+  message: string;
+  ids: Id[];
+}
+
+const BELONGS: Partial<Record<FixtureKind, RoomUsage>> = {
+  countertop: 'kitchen',
+  sink: 'kitchen',
+  washbasin: 'bathroom',
+  shower: 'bathroom',
+  bathtub: 'bathroom',
+  wc: 'bathroom',
+};
+
+/** The rooms on each side of an opening: left of its wall, then right. */
+export function openingSides(house: House, opening: Opening, polygons = roomPolygons(house)): [Id[], Id[]] {
+  const wall = house.walls.find((w) => w.id === opening.wallId);
+  if (!wall) return [[], []];
+  const len = wallLength(wall) || 1;
+  const u = { x: (wall.end.x - wall.start.x) / len, z: (wall.end.z - wall.start.z) / len };
+  const mid = opening.offset + opening.width / 2;
+  const c = { x: wall.start.x + u.x * mid, z: wall.start.z + u.z * mid };
+  // Right of a wall walking start → end, Y up, is (-u.z, u.x).
+  const reach = wall.thickness / 2 + 0.25;
+  const at = (sign: number): Id[] => {
+    const p = { x: c.x - u.z * reach * sign, z: c.z + u.x * reach * sign };
+    return house.rooms.filter((r) => r.levelId === wall.levelId && polygons.get(r.id) && pointInPolygon(p, polygons.get(r.id)!)).map((r) => r.id);
+  };
+  return [at(-1), at(1)];
+}
+
+function roomPolygons(house: House): Map<Id, Point2[]> {
+  const out = new Map<Id, Point2[]>();
+  for (const r of house.rooms) {
+    const poly = roomPolygon(house, r);
+    if (poly) out.set(r.id, poly);
+  }
+  return out;
+}
+
+/** Area two floor outlines share, sampled on a grid: enough to tell a real overlap from a shared wall. */
+function overlapArea(a: Point2[], b: Point2[]): number {
+  const lo = (k: 'x' | 'z') => Math.max(Math.min(...a.map((p) => p[k])), Math.min(...b.map((p) => p[k])));
+  const hi = (k: 'x' | 'z') => Math.min(Math.max(...a.map((p) => p[k])), Math.max(...b.map((p) => p[k])));
+  const [x0, x1, z0, z1] = [lo('x'), hi('x'), lo('z'), hi('z')];
+  if (x1 - x0 < 0.05 || z1 - z0 < 0.05) return 0;
+  const n = 24;
+  let hits = 0;
+  for (let i = 0; i < n; i++) {
+    for (let j = 0; j < n; j++) {
+      const p = { x: x0 + ((x1 - x0) * (i + 0.5)) / n, z: z0 + ((z1 - z0) * (j + 0.5)) / n };
+      if (pointInPolygon(p, a) && pointInPolygon(p, b)) hits++;
+    }
+  }
+  return ((x1 - x0) * (z1 - z0) * hits) / (n * n);
+}
+
+export function designWarnings(house: House): DesignWarning[] {
+  const out: DesignWarning[] = [];
+  if (house.rooms.length === 0) return out;
+  const polygons = roomPolygons(house);
+  const name = (id: Id) => {
+    const r = house.rooms.find((x) => x.id === id);
+    return r ? `${r.name} (${r.id})` : id;
+  };
+  const levels = levelsByElevation(house);
+  const ground = levels[0]!.id;
+  const outside = (levelId: Id) => `outside:${levelId}`;
+
+  const links = new Map<string, Set<string>>();
+  const link = (a: string, b: string) => {
+    links.set(a, (links.get(a) ?? new Set()).add(b));
+    links.set(b, (links.get(b) ?? new Set()).add(a));
+  };
+  const doored = new Set<Id>();
+  let entry = false;
+  for (const o of house.openings) {
+    const wall = house.walls.find((w) => w.id === o.wallId);
+    if (!wall) continue;
+    const [left, right] = openingSides(house, o, polygons);
+    if (o.kind === 'window') {
+      if (left.length && right.length) {
+        out.push({
+          kind: 'interior_window',
+          message: `Window ${o.id} on ${wall.id} is in an interior wall, between ${name(left[0]!)} and ${name(right[0]!)}; windows belong in exterior walls`,
+          ids: [o.id, wall.id],
+        });
+      }
+      continue;
+    }
+    for (const id of [...left, ...right]) doored.add(id);
+    if (wall.levelId === ground && left.length === 0 !== (right.length === 0)) entry = true;
+    const a = left.length ? left : [outside(wall.levelId)];
+    const b = right.length ? right : [outside(wall.levelId)];
+    for (const x of a) for (const y of b) link(x, y);
+  }
+  const roomAt = (levelId: Id, p: Point2) =>
+    house.rooms.find((r) => r.levelId === levelId && polygons.get(r.id) && pointInPolygon(p, polygons.get(r.id)!))?.id ?? outside(levelId);
+  for (const s of house.stairs) {
+    const r = (s.rotation * Math.PI) / 180;
+    const top = { x: s.position.x + Math.sin(r) * s.run, z: s.position.z + Math.cos(r) * s.run };
+    link(roomAt(s.fromLevelId, s.position), roomAt(s.toLevelId, top));
+  }
+
+  const reached = new Set<string>([outside(ground)]);
+  const queue = [outside(ground)];
+  while (queue.length) {
+    for (const next of links.get(queue.pop()!) ?? []) {
+      if (!reached.has(next)) {
+        reached.add(next);
+        queue.push(next);
+      }
+    }
+  }
+  if (!entry) {
+    out.push({ kind: 'no_entry_door', message: 'No entry door: no door leads from outdoors into a ground-floor room', ids: [] });
+  }
+  for (const room of house.rooms) {
+    if (!polygons.has(room.id)) continue;
+    if (!doored.has(room.id)) out.push({ kind: 'room_without_door', message: `${name(room.id)} has no door`, ids: [room.id] });
+    else if (entry && !reached.has(room.id)) {
+      out.push({ kind: 'unreachable_room', message: `${name(room.id)} cannot be reached from the entry door through doors`, ids: [room.id] });
+    }
+  }
+
+  for (let i = 0; i < house.rooms.length; i++) {
+    for (let j = i + 1; j < house.rooms.length; j++) {
+      const [a, b] = [house.rooms[i]!, house.rooms[j]!];
+      const [pa, pb] = [polygons.get(a.id), polygons.get(b.id)];
+      if (a.levelId !== b.levelId || !pa || !pb) continue;
+      const area = overlapArea(pa, pb);
+      if (area > 0.5) {
+        out.push({ kind: 'room_overlap', message: `${name(a.id)} and ${name(b.id)} overlap by about ${Math.round(area)} m²; rooms should sit side by side`, ids: [a.id, b.id] });
+      }
+    }
+  }
+
+  if (house.roofs.length === 0) out.push({ kind: 'no_roof', message: 'The house has no roof', ids: [] });
+
+  for (const f of house.fixtures) {
+    const room = house.rooms.find((r) => r.id === f.roomId);
+    const wanted = BELONGS[f.kind];
+    if (room && wanted && room.usage !== wanted) {
+      out.push({ kind: 'fixture_room', message: `The ${f.kind} ${f.id} is in ${name(room.id)}, a ${room.usage} room; it belongs in a ${wanted}`, ids: [f.id, room.id] });
+    }
+  }
+  return out;
+}

@@ -14,7 +14,16 @@ export const LIMITS = {
   stairWidth: { min: 0.6, max: 2 },
   stairRun: { min: 1, max: 8 },
   fixtureSize: { min: 0.2, max: 3 },
+  columnSize: { min: 0.1, max: 1 },
+  columnHeight: { min: 1, max: 6 },
+  railingHeight: { min: 0.5, max: 2.2 },
+  railingLength: { min: 0.3, max: 40 },
+  chimneySize: { min: 0.3, max: 1.5 },
+  chimneyHeight: { min: 0.5, max: 8 },
 } as const;
+
+/** Wall kept clear between an opening and a wall joint, a wall end or another opening. */
+export const OPENING_MARGIN = 0.1;
 
 export const DEFAULT_WALL_THICKNESS = 0.2;
 export const DEFAULT_WALL_HEIGHT = 2.7;
@@ -30,6 +39,9 @@ export function createHouse(): House {
     roofs: [],
     stairs: [],
     fixtures: [],
+    columns: [],
+    railings: [],
+    chimneys: [],
   };
 }
 
@@ -42,6 +54,9 @@ export function allObjects(house: House): { id: Id }[] {
     ...house.roofs,
     ...house.stairs,
     ...house.fixtures,
+    ...house.columns,
+    ...house.railings,
+    ...house.chimneys,
   ];
 }
 

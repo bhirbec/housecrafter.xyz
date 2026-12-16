@@ -3,11 +3,13 @@ import {
   collinearOverlap,
   loopPolygon,
   pointInPolygon,
+  pointSegmentDistance,
   rectangleCorners,
   segmentDistance,
   wallLength,
 } from './geometry.ts';
-import { LIMITS, allObjects, levelsByElevation, roofLevel } from './house.ts';
+import { LIMITS, OPENING_MARGIN, allObjects, levelsByElevation, roofLevel } from './house.ts';
+import { openingClearanceIssue } from './openings.ts';
 import type { ErrorCode, House, Id, Point2, Room, Wall } from './types.ts';
 
 export interface Issue {
@@ -15,6 +17,8 @@ export interface Issue {
   message: string;
   ids: Id[];
   field?: string;
+  /** Names a rule added after houses were already being saved: edits must respect it, loading a saved house does not. */
+  rule?: 'opening-clearance';
 }
 
 type Range = { min: number; max: number };
@@ -37,8 +41,8 @@ export function roomPolygon(house: House, room: Room): Point2[] | null {
 /** Every broken invariant of the house; an empty list means the house is valid. */
 export function validateHouse(house: House): Issue[] {
   const issues: Issue[] = [];
-  const add = (code: ErrorCode, message: string, ids: Id[], field?: string) =>
-    issues.push(field ? { code, message, ids, field } : { code, message, ids });
+  const add = (code: ErrorCode, message: string, ids: Id[], field?: string, rule?: Issue['rule']) =>
+    issues.push({ code, message, ids, ...(field ? { field } : {}), ...(rule ? { rule } : {}) });
 
   if (house.schemaVersion !== 1) add('unsupported', `Unknown schemaVersion ${house.schemaVersion}`, []);
 
@@ -142,14 +146,20 @@ export function validateHouse(house: House): Issue[] {
     }
     if (o.offset < -EPS || o.offset + o.width > len + EPS) {
       add('out_of_range', `Opening ${o.id} spans ${fmt(o.offset)}–${fmt(o.offset + o.width)} but wall ${w.id} is ${fmt(len)} long`, [o.id], 'offset');
+      continue;
     }
+    const tight = openingClearanceIssue(house, o, w);
+    if (tight) add(tight.code, tight.message, [o.id, w.id], 'offset', 'opening-clearance');
   }
   for (let i = 0; i < house.openings.length; i++) {
     for (let j = i + 1; j < house.openings.length; j++) {
       const a = house.openings[i]!;
       const b = house.openings[j]!;
-      if (a.wallId === b.wallId && a.offset < b.offset + b.width - EPS && b.offset < a.offset + a.width - EPS) {
-        add('conflict', `Openings ${a.id} and ${b.id} overlap on wall ${a.wallId}`, [a.id, b.id], 'offset');
+      if (a.wallId !== b.wallId) continue;
+      const gap = Math.max(a.offset, b.offset) - Math.min(a.offset + a.width, b.offset + b.width);
+      if (gap < -EPS) add('conflict', `Openings ${a.id} and ${b.id} overlap on wall ${a.wallId}`, [a.id, b.id], 'offset');
+      else if (gap < OPENING_MARGIN - EPS) {
+        add('conflict', `Openings ${a.id} and ${b.id} need ${fmt(OPENING_MARGIN)} of wall between them on ${a.wallId}`, [a.id, b.id], 'offset', 'opening-clearance');
       }
     }
   }
@@ -168,8 +178,8 @@ export function validateHouse(house: House): Issue[] {
     if (roofLevels.has(r.levelId)) add('conflict', `Level ${r.levelId} has more than one roof`, [r.id], 'levelId');
     roofLevels.add(r.levelId);
     if (r.shape === 'flat' && Math.abs(r.pitch) > EPS) add('out_of_range', 'A flat roof has pitch 0', [r.id], 'pitch');
-    if (r.shape === 'gable' && !within(r.pitch, LIMITS.gablePitch)) {
-      add('out_of_range', `Gable pitch must be ${LIMITS.gablePitch.min}–${LIMITS.gablePitch.max}°`, [r.id], 'pitch');
+    if (r.shape !== 'flat' && !within(r.pitch, LIMITS.gablePitch)) {
+      add('out_of_range', `A ${r.shape} roof's pitch must be ${LIMITS.gablePitch.min}–${LIMITS.gablePitch.max}°`, [r.id], 'pitch');
     }
     if (!within(r.overhang, LIMITS.roofOverhang)) {
       add('out_of_range', `Roof overhang must be ${LIMITS.roofOverhang.min}–${LIMITS.roofOverhang.max} m`, [r.id], 'overhang');
@@ -217,6 +227,62 @@ export function validateHouse(house: House): Issue[] {
         corners.some((c, i) => segmentDistance(c, corners[(i + 1) % 4]!, w.start, w.end) < w.thickness / 2 - 1e-4),
     );
     if (hit) add('conflict', `Fixture ${f.id} goes through wall ${hit.id}`, [f.id, hit.id], 'position');
+  }
+
+  // Columns
+  for (const c of house.columns) {
+    const level = levels.get(c.levelId);
+    if (!level) {
+      add('not_found', `Column ${c.id} is on unknown level ${c.levelId}`, [c.id], 'levelId');
+      continue;
+    }
+    if (!within(c.size, LIMITS.columnSize)) {
+      add('out_of_range', `Column size must be ${LIMITS.columnSize.min}–${LIMITS.columnSize.max} m`, [c.id], 'size');
+    }
+    if (!within(c.height, LIMITS.columnHeight)) {
+      add('out_of_range', `Column height must be ${LIMITS.columnHeight.min}–${LIMITS.columnHeight.max} m`, [c.id], 'height');
+    } else if (c.height > level.height + EPS) {
+      add('out_of_range', `Column ${c.id} is taller than level ${level.id} (${fmt(level.height)})`, [c.id], 'height');
+    }
+    const inWall = house.walls.find(
+      (w) => w.levelId === c.levelId && pointSegmentDistance(c.position, w.start, w.end) < (w.thickness + c.size) / 2 - 1e-4,
+    );
+    if (inWall) add('conflict', `Column ${c.id} stands in wall ${inWall.id}`, [c.id, inWall.id], 'position');
+  }
+
+  // Railings
+  for (const r of house.railings) {
+    if (!levels.has(r.levelId)) add('not_found', `Railing ${r.id} is on unknown level ${r.levelId}`, [r.id], 'levelId');
+    if (!within(wallLength(r), LIMITS.railingLength)) {
+      add('out_of_range', `A ${r.kind} must be ${LIMITS.railingLength.min}–${LIMITS.railingLength.max} m long`, [r.id], 'end');
+    }
+    if (!within(r.height, LIMITS.railingHeight)) {
+      add('out_of_range', `Railing height must be ${LIMITS.railingHeight.min}–${LIMITS.railingHeight.max} m`, [r.id], 'height');
+    }
+  }
+
+  // Chimneys
+  const roof = house.roofs[0];
+  const under = roof ? house.walls.filter((w) => w.levelId === roof.levelId) : [];
+  for (const c of house.chimneys) {
+    for (const key of ['width', 'depth'] as const) {
+      if (!within(c[key], LIMITS.chimneySize)) {
+        add('out_of_range', `Chimney ${key} must be ${LIMITS.chimneySize.min}–${LIMITS.chimneySize.max} m`, [c.id], key);
+      }
+    }
+    if (!within(c.height, LIMITS.chimneyHeight)) {
+      add('out_of_range', `Chimney height must be ${LIMITS.chimneyHeight.min}–${LIMITS.chimneyHeight.max} m`, [c.id], 'height');
+    }
+    if (under.length === 0) {
+      add('conflict', `Chimney ${c.id} needs a roof to stand on; set a roof first`, [c.id], 'position');
+      continue;
+    }
+    const xs = under.flatMap((w) => [w.start.x, w.end.x]);
+    const zs = under.flatMap((w) => [w.start.z, w.end.z]);
+    const [x0, x1, z0, z1] = [Math.min(...xs), Math.max(...xs), Math.min(...zs), Math.max(...zs)];
+    if (c.position.x - c.width / 2 < x0 - EPS || c.position.x + c.width / 2 > x1 + EPS || c.position.z - c.depth / 2 < z0 - EPS || c.position.z + c.depth / 2 > z1 + EPS) {
+      add('out_of_range', `Chimney ${c.id} is outside the roof's footprint (x ${fmt(x0)}–${fmt(x1)}, z ${fmt(z0)}–${fmt(z1)})`, [c.id], 'position');
+    }
   }
 
   return issues;

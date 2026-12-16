@@ -1,4 +1,4 @@
-import { samePoint, wallLength } from '../geometry.ts';
+import { along, collinear, dot, samePoint, sub, wallLength } from '../geometry.ts';
 import { DEFAULT_WALL_HEIGHT, DEFAULT_WALL_THICKNESS, LIMITS, levelsByElevation, nextId, topLevel } from '../house.ts';
 import type { Change, Level, Point2, Wall } from '../types.ts';
 import { S, commit, defineAction, defined, fail, findById, isFailure, m, replace } from './common.ts';
@@ -49,7 +49,7 @@ export const updateLevel = defineAction<{ id: string; name?: string; elevation?:
 
 export const deleteLevel = defineAction<{ id: string }>({
   name: 'delete_level',
-  description: 'Delete an empty level. Refused for the last level or one that still holds walls, rooms, a roof or stairs.',
+  description: 'Delete an empty level. Refused for the last level or one that still holds walls, rooms, a roof, stairs, columns or railings.',
   input_schema: S.object({ id: S.id('Level id.') }, ['id']),
   apply(state, { id }) {
     const level = findById(state.levels, id, 'level');
@@ -59,7 +59,9 @@ export const deleteLevel = defineAction<{ id: string }>({
       state.walls.find((w) => w.levelId === id) ??
       state.rooms.find((r) => r.levelId === id) ??
       state.roofs.find((r) => r.levelId === id) ??
-      state.stairs.find((s) => s.fromLevelId === id || s.toLevelId === id);
+      state.stairs.find((s) => s.fromLevelId === id || s.toLevelId === id) ??
+      state.columns.find((c) => c.levelId === id) ??
+      state.railings.find((r) => r.levelId === id);
     if (used) return fail('conflict', `Level ${id} still holds ${used.id}`, 'id');
     return commit(
       state,
@@ -111,7 +113,7 @@ export const addWall = defineAction<{ levelId?: string; start: Point2; end: Poin
 export const updateWall = defineAction<{ id: string; start?: Point2; end?: Point2; thickness?: number; height?: number }>({
   name: 'update_wall',
   description:
-    'Move a wall’s ends or change its thickness or height. Walls joined at a moved end move with it, so rooms stay closed.',
+    'Move a wall’s ends or change its thickness or height. Walls joined at a moved end move with it, so rooms stay closed. Refused when a door or window would no longer fit its wall.',
   input_schema: S.object({ id: S.id('Wall id.'), ...wallFields }, ['id']),
   apply(state, { id, ...patch }) {
     const wall = findById(state.walls, id, 'wall');
@@ -131,9 +133,20 @@ export const updateWall = defineAction<{ id: string; start?: Point2; end?: Point
       if (next !== w) dragged.add(w.id);
       return next;
     });
+    // Offsets are measured from the wall's start: when it slides along the wall's own line, the openings stay where they stand.
+    const before = new Map(state.walls.map((w) => [w.id, w]));
+    const slid = new Map<string, number>();
+    for (const w of walls) {
+      const old = before.get(w.id)!;
+      if (w === old || samePoint(w.start, old.start) || wallLength(w) < 0.01) continue;
+      if (collinear(old.start, old.end, w.start, w.end) && dot(sub(old.end, old.start), sub(w.end, w.start)) > 0) {
+        slid.set(w.id, along(old.start, old.end, w.start));
+      }
+    }
+    const openings = slid.size ? state.openings.map((o) => (slid.has(o.wallId) ? { ...o, offset: o.offset - slid.get(o.wallId)! } : o)) : state.openings;
     const changes: Change[] = [{ text: `Updated wall ${id}`, ids: [id] }];
     if (dragged.size) changes.push({ text: `Moved joined walls ${[...dragged].join(', ')}`, ids: [...dragged] });
-    return commit(state, { ...state, walls }, changes, [id]);
+    return commit(state, { ...state, walls, openings }, changes, [id]);
   },
 });
 

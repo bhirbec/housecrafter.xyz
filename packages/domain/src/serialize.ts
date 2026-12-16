@@ -2,6 +2,8 @@ import type { ActionError, House } from './types.ts';
 import { validateHouse } from './validate.ts';
 
 const COLLECTIONS = ['levels', 'walls', 'rooms', 'openings', 'roofs', 'stairs', 'fixtures'] as const;
+// Lists added after houses were already being saved: an older save has none of them.
+const LATER_COLLECTIONS = ['columns', 'railings', 'chimneys'] as const;
 
 export function serialize(house: House): string {
   return JSON.stringify(house);
@@ -27,8 +29,12 @@ export function deserialize(json: string): { ok: true; house: House } | { ok: fa
   }
   const missing = COLLECTIONS.find((key) => !Array.isArray(obj[key]));
   if (missing) return { ok: false, error: { code: 'invalid_input', message: `${missing} must be a list`, field: missing } };
+  for (const key of LATER_COLLECTIONS) obj[key] ??= [];
+  const later = LATER_COLLECTIONS.find((key) => !Array.isArray(obj[key]));
+  if (later) return { ok: false, error: { code: 'invalid_input', message: `${later} must be a list`, field: later } };
   const house = data as House;
-  const issue = validateHouse(house)[0];
+  // A rule newer than the save is for the next edit to respect, not a reason to refuse the house.
+  const issue = validateHouse(house).find((i) => !i.rule);
   if (issue) return { ok: false, error: { code: issue.code, message: issue.message, field: issue.field ?? 'house' } };
   return { ok: true, house };
 }
