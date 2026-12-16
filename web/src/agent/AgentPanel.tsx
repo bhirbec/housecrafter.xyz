@@ -19,7 +19,8 @@ export function AgentPanel({ store, selectedId, onSelect }: Props) {
   const [running, setRunning] = useState<AbortController | null>(null);
   const end = useRef<HTMLLIElement>(null);
 
-  // Chrome 153+ returns a Promise from scrollIntoView, which React would take for a cleanup.
+  // Block body: scrollIntoView can return a Promise in current browsers, and
+  // React would call a returned value as the effect's cleanup.
   useEffect(() => {
     end.current?.scrollIntoView({ block: "end" });
   }, [log]);
