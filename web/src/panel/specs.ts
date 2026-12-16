@@ -1,4 +1,4 @@
-import { RAILING_KINDS, ROOF_SHAPES, ROOM_USAGES, roomPolygon, type House, type Point2, type SurfaceSlot, type Wall } from "@housecrafter/domain";
+import { RAILING_KINDS, ROOF_SHAPES, ROOM_USAGES, wallSides, type House, type Point2, type SurfaceSlot, type Wall } from "@housecrafter/domain";
 import type { Field } from "./ActionForm";
 
 type Values = Record<string, unknown>;
@@ -63,41 +63,9 @@ export interface EditSpec {
 
 const merged = (v: Values, key: string, current: object) => (v[key] ? { [key]: { ...current, ...(v[key] as object) } } : {});
 
-function inside(p: Point2, poly: Point2[]): boolean {
-  let hit = false;
-  for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
-    const a = poly[i]!;
-    const b = poly[j]!;
-    if (a.z > p.z !== b.z > p.z && p.x < ((b.x - a.x) * (p.z - a.z)) / (b.z - a.z) + a.x) hit = !hit;
-  }
-  return hit;
-}
-
-function area(poly: Point2[]): number {
-  let sum = 0;
-  for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) sum += poly[j]!.x * poly[i]!.z - poly[j]!.z * poly[i]!.x;
-  return Math.abs(sum) / 2;
-}
-
 /** What each face of a wall looks onto: the room it faces, or outdoors. */
 export function wallFaceLabels(house: House, wall: Wall): { left: string; right: string } {
-  const len = length(wall.start, wall.end) || 1;
-  const [dx, dz] = [(wall.end.x - wall.start.x) / len, (wall.end.z - wall.start.z) / len];
-  const mid = { x: (wall.start.x + wall.end.x) / 2, z: (wall.start.z + wall.end.z) / 2 };
-  const reach = wall.thickness / 2 + 0.25;
-  const faces = (sign: number) => {
-    // Left, walking start → end with Y up, is (dz, -dx).
-    const probe = { x: mid.x + dz * reach * sign, z: mid.z - dx * reach * sign };
-    // Where saved rooms overlap, the smallest one is the room the face is really in.
-    const rooms = house.rooms
-      .filter((r) => r.levelId === wall.levelId)
-      .flatMap((r) => {
-        const poly = roomPolygon(house, r);
-        return poly && inside(probe, poly) ? [{ name: r.name, size: area(poly) }] : [];
-      });
-    return rooms.length ? rooms.sort((a, b) => a.size - b.size)[0]!.name : null;
-  };
-  const [l, r] = [faces(1), faces(-1)];
+  const [l, r] = wallSides(house, wall).map((id) => house.rooms.find((room) => room.id === id)?.name ?? null);
   if (l && r) return { left: `${l} side`, right: `${r} side` };
   if (!l && !r) return { left: "Left face", right: "Right face" };
   return { left: l ? `Inside face · ${l}` : "Outside face", right: r ? `Inside face · ${r}` : "Outside face" };

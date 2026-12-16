@@ -11,7 +11,7 @@ export type { Action, ActionContext, ActionRegistry } from './actions/index.ts';
 export { summarize } from './actions/materials-queries.ts';
 export type { ObjectSummary } from './actions/materials-queries.ts';
 export { FIXTURE_SIZES } from './actions/roof-stairs-fixtures.ts';
-export { designWarnings, openingSides } from './design.ts';
+export { designWarnings, openingSides, wallSides } from './design.ts';
 export type { DesignWarning } from './design.ts';
 export { nearestOpeningOffset, openingClearanceIssue, openingEnds, openingSlots, wallClearance } from './openings.ts';
 export type { Span, WallClearance, WallJoint } from './openings.ts';

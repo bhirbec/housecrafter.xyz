@@ -1,8 +1,8 @@
 // Design gaps of a house that is still valid: what a person or the agent should look at before
 // calling it finished. Nothing here refuses an edit.
-import { pointInPolygon, wallLength } from './geometry.ts';
+import { pointInPolygon, polygonArea, wallLength } from './geometry.ts';
 import { levelsByElevation } from './house.ts';
-import type { FixtureKind, House, Id, Opening, Point2, RoomUsage } from './types.ts';
+import type { FixtureKind, House, Id, Opening, Point2, RoomUsage, Wall } from './types.ts';
 import { roomPolygon } from './validate.ts';
 
 export interface DesignWarning {
@@ -33,6 +33,23 @@ export function openingSides(house: House, opening: Opening, polygons = roomPoly
   const at = (sign: number): Id[] => {
     const p = { x: c.x - u.z * reach * sign, z: c.z + u.x * reach * sign };
     return house.rooms.filter((r) => r.levelId === wall.levelId && polygons.get(r.id) && pointInPolygon(p, polygons.get(r.id)!)).map((r) => r.id);
+  };
+  return [at(-1), at(1)];
+}
+
+/**
+ * The room each face of a wall looks into, left then right, or null for outdoors. Where saved rooms
+ * overlap, the smallest one holding the point is the room the face is really in.
+ */
+export function wallSides(house: House, wall: Wall, polygons = roomPolygons(house)): [Id | null, Id | null] {
+  const len = wallLength(wall) || 1;
+  const u = { x: (wall.end.x - wall.start.x) / len, z: (wall.end.z - wall.start.z) / len };
+  const mid = { x: (wall.start.x + wall.end.x) / 2, z: (wall.start.z + wall.end.z) / 2 };
+  const reach = wall.thickness / 2 + 0.25;
+  const at = (sign: number): Id | null => {
+    const p = { x: mid.x - u.z * reach * sign, z: mid.z + u.x * reach * sign };
+    const inside = house.rooms.filter((r) => r.levelId === wall.levelId && polygons.get(r.id) && pointInPolygon(p, polygons.get(r.id)!));
+    return inside.sort((a, b) => polygonArea(polygons.get(a.id)!) - polygonArea(polygons.get(b.id)!))[0]?.id ?? null;
   };
   return [at(-1), at(1)];
 }

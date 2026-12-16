@@ -119,7 +119,8 @@ describe('runTurn', () => {
 
     expect(turn.stop).toBe('done');
     // wall_1 was 12 m when the model planned and is 3 m after the split; the list says so.
-    expect(requests[1]!.house).toMatch(/wall_1 wall "wall" on level_1 from \(0, 0\) to \(3, 0\), length 3 m/);
+    expect(requests[1]!.house).toMatch(/wall_1 wall "wall" on level_1 from \(0, 0\) to \(3, 0\), length 3 m, between room_2 \(left\) and room_1 \(right\)/);
+    expect(requests[1]!.house).toMatch(/length 9 m, between outdoors \(left\) and room_1 \(right\)/);
     const refusal = JSON.parse(turn.messages.find((m) => m.role === 'tool' && m.toolCallId === 'c3')!.content);
     expect(refusal.error.code).toBe('out_of_range');
     expect(requests[3]!.messages.at(-1)).toMatchObject({ role: 'user', content: expect.stringContaining('1 refused edit(s) unresolved: add_window') });

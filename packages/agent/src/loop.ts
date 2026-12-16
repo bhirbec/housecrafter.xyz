@@ -1,4 +1,4 @@
-import { designWarnings, roomPolygon, summarize, validateHouse, type ActionResult, type History, type House, type Id } from '@housecrafter/domain';
+import { designWarnings, roomPolygon, summarize, validateHouse, wallSides, type ActionResult, type History, type House, type Id } from '@housecrafter/domain';
 import type { AgentMessage, AgentReply, AgentRequest, ToolCall, ToolResult } from './types.ts';
 
 export const MAX_ROUNDS = 16;
@@ -36,8 +36,8 @@ export interface TurnResult {
 const n = (v: number) => String(Number(v.toFixed(2)));
 
 /**
- * The house as the model sees it every round, one object per line. Walls carry their ends and
- * length, openings their wall and span, rooms their extent and walls: `add_room` splits shared
+ * The house as the model sees it every round, one object per line. Walls carry their ends, length
+ * and the rooms either side, openings their wall and span, rooms their extent and walls: `add_room` splits shared
  * walls, so an id the model remembers from an earlier round can be a shorter piece by now.
  */
 export function houseSummary(history: History): string {
@@ -46,7 +46,10 @@ export function houseSummary(history: History): string {
     const w = house.walls.find((x) => x.id === id);
     if (w) {
       const length = Math.hypot(w.end.x - w.start.x, w.end.z - w.start.z);
-      return ` from (${n(w.start.x)}, ${n(w.start.z)}) to (${n(w.end.x)}, ${n(w.end.z)}), length ${n(length)} m`;
+      const [left, right] = wallSides(house, w).map((id) => id ?? 'outdoors');
+      // Which rooms a wall separates is what "a door between A and B" and "a window in an exterior wall" turn on.
+      const sides = left === 'outdoors' && right === 'outdoors' ? '' : `, between ${left} (left) and ${right} (right)`;
+      return ` from (${n(w.start.x)}, ${n(w.start.z)}) to (${n(w.end.x)}, ${n(w.end.z)}), length ${n(length)} m${sides}`;
     }
     const o = house.openings.find((x) => x.id === id);
     if (o) return ` in ${o.wallId} at ${n(o.offset)}–${n(o.offset + o.width)} m from its start, ${n(o.width)} × ${n(o.height)} m`;
