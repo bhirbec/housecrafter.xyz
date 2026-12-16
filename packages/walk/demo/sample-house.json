@@ -1,0 +1,24 @@
+{
+  "schemaVersion": 1,
+  "levels": [{ "id": "level_1", "name": "Ground floor", "elevation": 0, "height": 3 }],
+  "walls": [
+    { "id": "wall_1", "levelId": "level_1", "start": { "x": 0, "z": 0 }, "end": { "x": 4, "z": 0 }, "thickness": 0.2, "height": 2.7, "materials": { "left": "WoodSiding009", "right": "PaintedPlaster017" } },
+    { "id": "wall_2", "levelId": "level_1", "start": { "x": 4, "z": 0 }, "end": { "x": 8, "z": 0 }, "thickness": 0.2, "height": 2.7, "materials": { "left": "WoodSiding009", "right": "PaintedPlaster004" } },
+    { "id": "wall_3", "levelId": "level_1", "start": { "x": 8, "z": 0 }, "end": { "x": 8, "z": 4 }, "thickness": 0.2, "height": 2.7, "materials": { "left": "WoodSiding009", "right": "PaintedPlaster004" } },
+    { "id": "wall_4", "levelId": "level_1", "start": { "x": 8, "z": 4 }, "end": { "x": 4, "z": 4 }, "thickness": 0.2, "height": 2.7, "materials": { "left": "WoodSiding009", "right": "PaintedPlaster004" } },
+    { "id": "wall_5", "levelId": "level_1", "start": { "x": 4, "z": 4 }, "end": { "x": 0, "z": 4 }, "thickness": 0.2, "height": 2.7, "materials": { "left": "WoodSiding009", "right": "PaintedPlaster017" } },
+    { "id": "wall_6", "levelId": "level_1", "start": { "x": 0, "z": 4 }, "end": { "x": 0, "z": 0 }, "thickness": 0.2, "height": 2.7, "materials": { "left": "WoodSiding009", "right": "PaintedPlaster017" } },
+    { "id": "wall_7", "levelId": "level_1", "start": { "x": 4, "z": 0 }, "end": { "x": 4, "z": 4 }, "thickness": 0.12, "height": 2.7, "materials": { "left": "PaintedPlaster004", "right": "PaintedPlaster017" } }
+  ],
+  "rooms": [
+    { "id": "room_1", "levelId": "level_1", "name": "Living room", "usage": "living", "wallIds": ["wall_1", "wall_7", "wall_5", "wall_6"], "floorMaterial": "WoodFloor051" },
+    { "id": "room_2", "levelId": "level_1", "name": "Kitchen", "usage": "kitchen", "wallIds": ["wall_2", "wall_3", "wall_4", "wall_7"], "floorMaterial": "Tiles074" }
+  ],
+  "openings": [
+    { "id": "opening_1", "kind": "door", "wallId": "wall_7", "offset": 1.5, "width": 0.9, "height": 2.1, "hinge": "left", "swing": "in", "materials": { "leaf": "Wood049", "frame": "Wood095" } },
+    { "id": "opening_2", "kind": "window", "wallId": "wall_3", "offset": 1.4, "width": 1.2, "height": 1.2, "sill": 0.9, "materials": { "frame": "Metal032" } }
+  ],
+  "roofs": [{ "id": "roof_1", "levelId": "level_1", "shape": "gable", "pitch": 30, "overhang": 0.3, "material": "RoofingTiles014A" }],
+  "stairs": [],
+  "fixtures": []
+}
