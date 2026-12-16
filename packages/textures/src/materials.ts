@@ -1,6 +1,6 @@
 import type { MaterialInfo, SurfaceSlot } from '@housecrafter/domain';
 
-export type TextureCategory = 'roof' | 'woodFloor' | 'tile' | 'carpet' | 'interiorWall' | 'facade' | 'stone' | 'metal';
+export type TextureCategory = 'roof' | 'woodFloor' | 'tile' | 'carpet' | 'interiorWall' | 'facade' | 'stone' | 'metal' | 'wood' | 'ceramic';
 
 /** Map paths are relative to the package root, e.g. `assets/WoodFloor051/color.jpg`. */
 export interface TextureMaps {
@@ -19,6 +19,7 @@ export interface TextureMaterial extends MaterialInfo {
 }
 
 const WALLS: SurfaceSlot[] = ['wallLeft', 'wallRight'];
+const OPENING: SurfaceSlot[] = ['doorLeaf', 'openingFrame'];
 
 function material(
   id: string,
@@ -59,7 +60,7 @@ export const MATERIALS: readonly TextureMaterial[] = [
   material('WoodFloor070', 'Basket-weave parquet', 'woodFloor', ['roomFloor'], 1.2, 1.2, false), // est.
 
   material('Tiles074', 'Black and cream checker tiles', 'tile', ['roomFloor'], 2.1, 2.1, false),
-  material('Tiles107', 'White square wall tiles', 'tile', ['roomFloor', ...WALLS], 1.0, 1.0, true),
+  material('Tiles107', 'White square wall tiles', 'tile', ['roomFloor', ...WALLS, 'fixture'], 1.0, 1.0, true),
   material('Tiles141', 'Travertine floor tiles', 'tile', ['roomFloor', ...WALLS, 'stair'], 2.0, 2.0, false),
 
   material('Carpet016', 'Beige carpet', 'carpet', ['roomFloor', 'stair'], 1.7, 1.7, true),
@@ -76,6 +77,14 @@ export const MATERIALS: readonly TextureMaterial[] = [
   material('Marble012', 'Grey marble', 'stone', ['roomFloor', ...WALLS, 'stair', 'fixture'], 2.0, 2.0, false), // est.
 
   material('CorrugatedSteel009', 'Corrugated steel', 'metal', ['roof', ...WALLS], 3.2, 1.6, true), // est.
+  material('Metal032', 'Grey aluminium', 'metal', ['openingFrame'], 1.0, 1.0, false), // est.
+  material('Metal009', 'Brushed stainless steel', 'metal', ['fixture', 'openingFrame'], 1.0, 1.0, false), // est.
+
+  material('Wood095', 'Light ash veneer', 'wood', OPENING, 1.6, 0.8, false), // est.
+  material('Wood049', 'Oak veneer', 'wood', OPENING, 0.8, 0.8, false),
+  material('Wood051', 'Espresso hardwood', 'wood', OPENING, 0.8, 0.8, false),
+
+  material('Porcelain001', 'White gloss porcelain', 'ceramic', ['fixture', ...OPENING], 1.0, 1.0, false), // est.
 ];
 
 export const MATERIALS_BY_ID: ReadonlyMap<string, TextureMaterial> = new Map(MATERIALS.map((m) => [m.id, m]));

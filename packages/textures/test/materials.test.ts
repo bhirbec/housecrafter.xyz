@@ -25,6 +25,15 @@ describe('texture manifest', () => {
     }
   });
 
+  it('gives every surface slot at least one material', () => {
+    for (const slot of SURFACE_SLOTS) {
+      expect(MATERIALS.some((m) => m.allowedSlots.includes(slot)), slot).toBe(true);
+    }
+    for (const slot of ['openingFrame', 'doorLeaf', 'fixture'] as const) {
+      expect(MATERIALS.filter((m) => m.allowedSlots.includes(slot)).length, slot).toBeGreaterThanOrEqual(2);
+    }
+  });
+
   it('ships no asset folder the manifest does not use', () => {
     expect(readdirSync(`${root}/assets`).sort()).toEqual(MATERIALS.map((m) => m.id).sort());
   });
