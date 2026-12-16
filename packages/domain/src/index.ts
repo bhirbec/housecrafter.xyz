@@ -1,0 +1,14 @@
+export * from './types.ts';
+export { LIMITS, createHouse, nextId, levelsByElevation, topLevel } from './house.ts';
+export { SURFACE_SLOTS, checkMaterial, createMaterialRegistry } from './materials.ts';
+export type { MaterialInfo, MaterialRegistry, SurfaceSlot } from './materials.ts';
+export { checkInput } from './schema.ts';
+export type { JsonSchema, ObjectSchema } from './schema.ts';
+export { roomPolygon, validateHouse } from './validate.ts';
+export type { Issue } from './validate.ts';
+export { createActions } from './actions/index.ts';
+export type { Action, ActionContext, ActionRegistry } from './actions/index.ts';
+export { summarize } from './actions/materials-queries.ts';
+export type { ObjectSummary } from './actions/materials-queries.ts';
+export { History, runAction } from './history.ts';
+export { deserialize, serialize } from './serialize.ts';
