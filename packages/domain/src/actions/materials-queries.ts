@@ -59,7 +59,7 @@ function withMaterial(house: House, id: Id, slot: SurfaceSlot, mat: MaterialRef 
 export const applyMaterial = defineAction<{ target: Id; slot: SurfaceSlot; materialId: MaterialRef | null }>({
   name: 'apply_material',
   description:
-    'Put a material on one surface of an object, or clear it with materialId null. Slots: wallLeft/wallRight (a wall’s two faces), roomFloor/roomCeiling (room), roof, openingFrame (door or window), doorLeaf (door), stair, fixture, column, railing, chimney. Take materialId from list_materials; a material that does not fit the slot is refused.',
+    'Put a material on one surface of an object, or clear it with materialId null. Slots: wallLeft/wallRight (a wall’s two faces), roomFloor/roomCeiling (room), roof, openingFrame (door or window), doorLeaf (door), stair, fixture, column, railing, chimney. Take materialId from list_materials and apply exactly the material that was asked for: one that does not fit the slot is refused with the reason, and a different material is never a substitute for it.',
   input_schema: S.object(
     {
       target: S.id('Id of the wall, room, opening, roof, stair, fixture, column, railing or chimney.'),

@@ -74,9 +74,10 @@ export function entries(messages: AgentMessage[]): Entry[] {
 }
 
 /** What a finished turn did not do, said by the editor and not by the model: refused edits and gaps it left. */
-export function shortfall(turn: Pick<TurnResult, "unresolved" | "gaps">): Entry[] {
+export function shortfall(turn: Pick<TurnResult, "unresolved" | "gaps" | "notices">): Entry[] {
   const out: Entry[] = [];
   if (turn.unresolved.length) out.push({ kind: "undone", text: `Not done — the house refused: ${turn.unresolved.join("; ")}.` });
   if (turn.gaps.length) out.push({ kind: "undone", text: `Left to fix: ${turn.gaps.join("; ")}.` });
+  if (turn.notices.length) out.push({ kind: "check", text: `Now in Checks: ${turn.notices.join("; ")}.` });
   return out;
 }

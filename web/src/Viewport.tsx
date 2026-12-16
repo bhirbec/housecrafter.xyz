@@ -53,10 +53,10 @@ interface Props {
 }
 
 /** How to draw `house` for this selection: a room, a fixture or a stair sits under the roof, which then goes see-through. */
-function drawing(house: House, plan: boolean, selection: Selection | null): BuildOptions {
+function drawing(house: House, open: boolean, selection: Selection | null): BuildOptions {
   const id = selection?.id;
   const indoors = id !== undefined && (house.rooms.some((o) => o.id === id) || house.fixtures.some((o) => o.id === id) || house.stairs.some((o) => o.id === id));
-  return { plan, ghostRoof: indoors };
+  return { plan: open, ghostRoof: indoors };
 }
 
 interface Stage {
@@ -84,7 +84,12 @@ export const Viewport = forwardRef<ViewportHandle, Props>(function Viewport(prop
   const live = useRef(props);
   live.current = props;
   const [gridOn, setGridOn] = useState(true);
+  const [roofOn, setRoofOn] = useState(true);
   const [status, setStatus] = useState<Status | null>(null);
+  // The plan, and the 3D view with its roof lifted off, both draw the house open from above.
+  const open = plan || !roofOn;
+  const openRef = useRef(open);
+  openRef.current = open;
   // A drag draws its own previews; the saved house is redrawn when it ends.
   const dragging = useRef(false);
 
@@ -108,6 +113,10 @@ export const Viewport = forwardRef<ViewportHandle, Props>(function Viewport(prop
     const sun = new THREE.DirectionalLight(0xffffff, 1.4);
     sun.position.set(8, 14, 6);
     scene.add(sun);
+    // Walls facing away from the sun, the insides of rooms with the roof off, read as plaster instead of grey.
+    const fill = new THREE.DirectionalLight(0xffffff, 0.7);
+    fill.position.set(-8, 10, -6);
+    scene.add(fill);
 
     const groundGeometry = new THREE.PlaneGeometry(4000, 4000);
     // Kept out of the depth buffer: 5 mm under the grid it lost the depth test across whole triangles (#1423).
@@ -253,7 +262,8 @@ export const Viewport = forwardRef<ViewportHandle, Props>(function Viewport(prop
       dragging.current = true;
       const delta = { x: at.x - drag.start.x, z: at.z - drag.start.z };
       const input = drag.move.input(delta);
-      const { tryMove, catalogue, plan, selection } = live.current;
+      const { tryMove, catalogue, selection } = live.current;
+      const plan = openRef.current;
       const result = tryMove(drag.move.action, input);
       drag.last = { input, result };
       if (result.ok) {
@@ -280,7 +290,8 @@ export const Viewport = forwardRef<ViewportHandle, Props>(function Viewport(prop
         if (d.active) {
           dragging.current = false;
           s.setGhost(null);
-          const { commitMove, house, catalogue, plan, selection } = live.current;
+          const { commitMove, house, catalogue, selection } = live.current;
+          const plan = openRef.current;
           const done = d.last?.result.ok ? commitMove(d.move.action, d.last.input) : d.last?.result;
           if (done?.ok) say(null);
           else say({ tone: "bad", text: `Not moved: ${done?.error.message ?? "nowhere to put it"}` }, 5000);
@@ -313,8 +324,8 @@ export const Viewport = forwardRef<ViewportHandle, Props>(function Viewport(prop
       s.setGhost(null);
       say(null);
       if (active) {
-        const { house, catalogue, plan, selection } = live.current;
-        const group = buildHouse(house, catalogue, drawing(house, plan, selection));
+        const { house, catalogue, selection } = live.current;
+        const group = buildHouse(house, catalogue, drawing(house, openRef.current, selection));
         highlight(group, selection, SELECTED);
         s.setHouse(group);
       }
@@ -368,10 +379,10 @@ export const Viewport = forwardRef<ViewportHandle, Props>(function Viewport(prop
   useEffect(() => {
     const s = stage.current;
     if (!s || dragging.current) return;
-    const group = buildHouse(house, catalogue, drawing(house, plan, selection));
+    const group = buildHouse(house, catalogue, drawing(house, open, selection));
     highlight(group, plain ? null : selection, SELECTED);
     s.setHouse(group);
-  }, [house, catalogue, plan, selection, plain]);
+  }, [house, catalogue, open, selection, plain]);
 
   const first = useRef(true);
   useEffect(() => {
@@ -391,6 +402,11 @@ export const Viewport = forwardRef<ViewportHandle, Props>(function Viewport(prop
         <button onClick={() => stage.current?.view(plan ? "top" : "iso")} title="Frame the whole house">Fit</button>
         {!plan && <button onClick={() => stage.current?.view("top")}>Top</button>}
         {!plan && <button onClick={() => stage.current?.view("front")}>Front</button>}
+        {!plan && (
+          <button aria-pressed={roofOn} title="Show or lift off the roof and ceilings" onClick={() => setRoofOn((on) => !on)}>
+            Roof
+          </button>
+        )}
         <button aria-pressed={gridOn} onClick={() => setGridOn((on) => !on)}>Grid</button>
       </div>
       {status && (

@@ -2,7 +2,15 @@
 
 The agent loop the web app's Agent tab runs in the browser. Pure TypeScript, no DOM.
 
-`runTurn({ history, messages, prompt, send })` sends the conversation and a one-line-per-object summary of the house, runs every tool call the model returns through `history.apply` (the same domain actions as the CAD panel), sends the results back — refusals included, as `{ok: false, error: {code, message, field}}` — and repeats until the model answers without tool calls, at most 12 rounds. An answer that comes right after `out_of_range`, `conflict` or `not_found` refusals is not taken yet: the loop sends one check message naming them, at most twice per turn (`MAX_CORRECTIONS`). The summary carries each wall's ends and length, each opening's wall and span and each room's walls. The whole turn is one undo step. It returns the conversation, why it stopped (`done`, `max_rounds`, `error`) and the ids the last edit selected.
+`runTurn({ history, messages, prompt, send })` sends the conversation and a one-line-per-object summary of the house, runs every tool call the model returns through `history.apply` (the same domain actions as the CAD panel), sends the results back — refusals included, as `{ok: false, error: {code, message, field}}` — and repeats until the model answers without tool calls, at most 24 rounds. The whole turn is one undo step.
+
+The summary carries each wall's ends, length and the rooms on its two sides, each opening's wall and span, each room's extent and walls, and under "Open checks" what the house still lacks.
+
+An answer is not always taken as it comes, at most `MAX_CORRECTIONS` (3) times per turn:
+- after `out_of_range`, `conflict` or `not_found` refusals that no later call of the same action made good, the loop names them and sends the model back, unless its answer already says "Not done";
+- on a whole-house request (an empty house, or "finished", "complete", "whole", "entire" in the prompt) it is sent back to the gaps its edits left: a room with no door, no entry, and the like.
+
+The result says why the turn stopped (`done`, `max_rounds`, `error`), the ids the last edit selected, `unresolved` (refusals nothing made good, whatever the model says), `gaps` (left after a whole-house request) and `notices` (what a single edit newly opened in the checks).
 
 `send` is the caller's: in the browser, a `POST /api/agent` with the Clerk session token (see [`api`](../../api/README.md)). The model key stays on the API.
 

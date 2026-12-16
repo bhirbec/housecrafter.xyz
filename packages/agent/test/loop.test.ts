@@ -151,6 +151,19 @@ describe('runTurn', () => {
     expect(history.canUndo).toBe(true);
   });
 
+  it('takes "Not done:" as the answer instead of pressing the model to retry what cannot be done', async () => {
+    const history = new History(actions, createHouse());
+    history.apply('add_room', { rect: { x: 0, z: 0, width: 4, depth: 4 } });
+    const { send, requests } = scripted([
+      { role: 'assistant', content: '', toolCalls: [call('c1', 'add_door', { wallId: 'wall_1', width: 5 })] },
+      { role: 'assistant', content: 'Not done: a 5 m door was refused, a door is at most 1.2 m wide.' },
+    ]);
+    const turn = await runTurn({ history, messages: [], prompt: 'Put a 5 m wide door in wall_1', send });
+    expect(requests).toHaveLength(2);
+    expect(turn).toMatchObject({ stop: 'done', unresolved: ['add_door width must be at most 1.2'] });
+    expect(history.state.openings).toEqual([]);
+  });
+
   it('clears a refusal once the same action succeeds, and leaves what the turn did not touch out of its gaps', async () => {
     const history = new History(actions, createHouse());
     history.apply('add_room', { name: 'Living', rect: { x: 0, z: 0, width: 4, depth: 4 } });
@@ -162,7 +175,21 @@ describe('runTurn', () => {
     const turn = await runTurn({ history, messages: [], prompt: 'A window in wall_1', send });
     // The room had no door or roof before the turn: not this edit's to fix, so no check round.
     expect(requests).toHaveLength(3);
+    expect(turn).toMatchObject({ stop: 'done', unresolved: [], gaps: [], notices: [] });
+  });
+
+  it('takes a single edit as asked: a WC in a bedroom is noted, not sent back to be moved', async () => {
+    const history = new History(actions, createHouse());
+    history.apply('add_room', { name: 'Bedroom', usage: 'bedroom', rect: { x: 0, z: 0, width: 4, depth: 4 } });
+    const { send, requests } = scripted([
+      { role: 'assistant', content: '', toolCalls: [call('c1', 'add_fixture', { roomId: 'room_1', kind: 'wc' })] },
+      { role: 'assistant', content: 'The WC is in the bedroom.' },
+    ]);
+    const turn = await runTurn({ history, messages: [], prompt: 'Add a WC in the bedroom', send });
+    expect(requests).toHaveLength(2);
+    expect(history.state.fixtures).toHaveLength(1);
     expect(turn).toMatchObject({ stop: 'done', unresolved: [], gaps: [] });
+    expect(turn.notices).toEqual(['The wc fixture_1 is in Bedroom (room_1), a bedroom room; it belongs in a bathroom']);
   });
 
   it('stops asking after MAX_CORRECTIONS and hands the gaps back', async () => {

@@ -10,15 +10,12 @@ export { createActions } from './actions/index.ts';
 export type { Action, ActionContext, ActionRegistry } from './actions/index.ts';
 export { summarize } from './actions/materials-queries.ts';
 export type { ObjectSummary } from './actions/materials-queries.ts';
-export { FIXTURE_SIZES } from './actions/roof-stairs-fixtures.ts';
-export { designWarnings, openingSides, wallSides } from './design.ts';
+export { designWarnings, wallSides } from './design.ts';
 export type { DesignWarning } from './design.ts';
-export { nearestOpeningOffset, openingClearanceIssue, openingEnds, openingSlots, wallClearance } from './openings.ts';
+export { nearestOpeningOffset, openingSlots, wallClearance } from './openings.ts';
 export type { Span, WallClearance, WallJoint } from './openings.ts';
 export {
   DESIGN_DOOR_ANGLE,
-  FRAME_DEPTH,
-  FRAME_WIDTH,
   ceilingHeight,
   chimneyParts,
   columnParts,

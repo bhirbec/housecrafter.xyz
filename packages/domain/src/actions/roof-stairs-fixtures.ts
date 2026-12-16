@@ -133,7 +133,7 @@ export const deleteStair = defineAction<{ id: string }>({
   },
 });
 
-export const FIXTURE_SIZES: Record<FixtureKind, Size3> = {
+const FIXTURE_SIZES: Record<FixtureKind, Size3> = {
   countertop: { width: 1.2, depth: 0.6, height: 0.9 },
   sink: { width: 0.6, depth: 0.5, height: 0.9 },
   cabinet: { width: 0.6, depth: 0.6, height: 2.1 },

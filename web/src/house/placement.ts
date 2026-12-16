@@ -167,8 +167,17 @@ export function fixtureIn(kind: FixtureKind, roomId: string): AddPlan {
 /** What picking launcher entry `entryId` does with sensible defaults, in view and on the selection where it has one. */
 export function planAdd(entryId: string, ctx: AddContext): AddPlan {
   const { house, selectedId } = ctx;
-  const c = { x: round(ctx.centre.x), z: round(ctx.centre.z) };
   const levelId = levelOf(house, selectedId);
+  const c = { x: round(ctx.centre.x), z: round(ctx.centre.z) };
+  /** The view's centre, moved `gap` metres in front of the house when it falls inside it: outdoor objects go where they show. */
+  const outdoors = (gap: number): Point2 => {
+    const walls = house.walls.filter((w) => w.levelId === levelId);
+    if (walls.length === 0) return c;
+    const xs = walls.flatMap((w) => [w.start.x, w.end.x]);
+    const zs = walls.flatMap((w) => [w.start.z, w.end.z]);
+    const inside = c.x > Math.min(...xs) && c.x < Math.max(...xs) && c.z > Math.min(...zs) && c.z < Math.max(...zs);
+    return inside ? { x: c.x, z: round(Math.max(...zs) + gap) } : c;
+  };
 
   if (FIXTURES.has(entryId)) {
     if (house.rooms.length === 0) return { kind: "error", message: "Add a room first: fixtures stand inside a room." };
@@ -195,12 +204,15 @@ export function planAdd(entryId: string, ctx: AddContext): AddPlan {
       // A room dropped onto another is valid but useless: prefer the first spot that overlaps nothing.
       return firstAccepted(ctx, "add_room", inputs, (r) => designWarnings(r.state).filter((x) => x.kind === "room_overlap").length <= before);
     }
-    case "wall":
-      return firstAccepted(ctx, "add_wall", [0, 1, -1, 2, -2, 3].map((dz) => ({ levelId, start: { x: c.x - 2, z: c.z + dz }, end: { x: c.x + 2, z: c.z + dz } })));
+    case "wall": {
+      const at = outdoors(2);
+      return firstAccepted(ctx, "add_wall", [0, 1, -1, 2, -2, 3].map((dz) => ({ levelId, start: { x: at.x - 2, z: at.z + dz }, end: { x: at.x + 2, z: at.z + dz } })));
+    }
     case "column": {
       // Out from the view's centre in rings, until it stands clear of the walls.
       const around = [[0, 0], [0.5, 0], [0, 0.5], [-0.5, 0], [0, -0.5], [0.5, 0.5], [-0.5, -0.5], [1, 0], [0, 1], [-1, 0], [0, -1], [1, 1]];
-      return firstAccepted(ctx, "add_column", around.map(([dx, dz]) => ({ levelId, position: { x: c.x + dx!, z: c.z + dz! } })));
+      const at = outdoors(1.5);
+      return firstAccepted(ctx, "add_column", around.map(([dx, dz]) => ({ levelId, position: { x: at.x + dx!, z: at.z + dz! } })));
     }
     case "level":
       return { kind: "run", action: "add_level", input: {} };
@@ -213,8 +225,12 @@ export function planAdd(entryId: string, ctx: AddContext): AddPlan {
     }
     case "roof-gable":
     case "roof-hip":
-    case "roof-flat":
-      return { kind: "run", action: "set_roof", input: { shape: entryId.slice(5) } };
+    case "roof-flat": {
+      const shape = entryId.slice(5);
+      const roof = house.roofs[0];
+      // A house has one roof: with one already on, the entry reshapes it and keeps its pitch, overhang and covering.
+      return roof ? { kind: "run", action: "update_roof", input: { id: roof.id, shape } } : { kind: "run", action: "set_roof", input: { shape } };
+    }
     case "chimney": {
       const roof = house.roofs[0];
       const fp = roof && roofFootprint(house, roof.levelId, 0);
@@ -228,7 +244,8 @@ export function planAdd(entryId: string, ctx: AddContext): AddPlan {
     case "guardrail":
     case "fence": {
       const half = entryId === "fence" ? 2 : 1.5;
-      return { kind: "run", action: "add_railing", input: { levelId, kind: entryId, start: { x: c.x - half, z: c.z }, end: { x: c.x + half, z: c.z } } };
+      const at = outdoors(entryId === "fence" ? 4 : 2.5);
+      return { kind: "run", action: "add_railing", input: { levelId, kind: entryId, start: { x: at.x - half, z: at.z }, end: { x: at.x + half, z: at.z } } };
     }
   }
   return { kind: "error", message: `Nothing adds “${entryId}”.` };

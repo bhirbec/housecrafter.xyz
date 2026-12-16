@@ -107,18 +107,24 @@ export function Editor({ userId }: { userId: string }) {
         e.preventDefault();
         store.redo();
       } else if (e.key === "Escape") {
+        // One thing at a time, the most recent first: the pick prompt, the picker, then the selection.
         if (pick) setPick(null);
         else if (pickerSlot) setMaterialSlot(null);
+        else if (!typing && !launcherOpen) select(null);
       }
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [store, playing, busy, pick, pickerSlot]);
+  }, [store, playing, busy, pick, pickerSlot, launcherOpen, select]);
 
   const pickables = pick ? (pick.type === "wall" ? store.house.walls.map((w) => ({ id: w.id, label: listObjects(store.house).find((e) => e.id === w.id)!.label })) : store.house.rooms.map((r) => ({ id: r.id, label: r.name }))) : [];
 
   return (
     <div className={panelOpen ? "workspace" : "workspace panel-closed"}>
+      {/* First in the page: one Tab from the top reaches the tool that starts everything. */}
+      {!playing && (
+        <AddLauncher open={launcherOpen} onOpenChange={setLauncherOpen} onAdd={(entryId) => runPlan(planAdd(entryId, context()), entryId)} />
+      )}
       <div className="stage">
         <Viewport
           ref={view}
@@ -160,7 +166,6 @@ export function Editor({ userId }: { userId: string }) {
             onPanel={() => setPanelOpen((o) => !o)}
           />
 
-          <AddLauncher open={launcherOpen} onOpenChange={setLauncherOpen} onAdd={(entryId) => runPlan(planAdd(entryId, context()), entryId)} />
 
           {pick && (
             <div className="pick-bar floating" role="group" aria-label={pick.prompt}>

@@ -76,6 +76,13 @@ describe("launcher placement", () => {
     expect(added.wallIds.some((id) => house.walls.some((w) => w.id === id))).toBe(true);
   });
 
+  it("reshapes the roof that is there instead of replacing it", () => {
+    const house = build([["set_roof", { shape: "gable", pitch: 30, overhang: 0.4 }]], home());
+    const r = run(house, planAdd("roof-hip", ctx(house)));
+    expect(r.ok && r.state.roofs).toMatchObject([{ id: "roof_1", shape: "hip", pitch: 30, overhang: 0.4 }]);
+    expect(planAdd("roof-flat", ctx(home()))).toMatchObject({ action: "set_roof", input: { shape: "flat" } });
+  });
+
   it("hands the action's own refusal back when nothing fits", () => {
     const house = home();
     const r = run(house, planAdd("chimney", ctx(house)));

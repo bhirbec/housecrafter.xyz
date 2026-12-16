@@ -1,4 +1,4 @@
-import { EPS, along, cross, distance, dot, pointSegmentDistance, sub, wallLength } from './geometry.ts';
+import { EPS, along, cross, dot, pointSegmentDistance, sub, wallLength } from './geometry.ts';
 import { OPENING_MARGIN } from './house.ts';
 import type { House, Id, Opening, Point2, Wall } from './types.ts';
 
@@ -154,13 +154,4 @@ export function openingClearanceIssue(house: House, opening: Opening, wall: Wall
     return { code: 'conflict', message: `${what} would cut the joint with wall ${joint.wallId}, ${fmt(joint.at)} along wall ${wall.id}` };
   }
   return null;
-}
-
-/** Positions of an opening's ends on the plan. */
-export function openingEnds(wall: Wall, opening: Pick<Opening, 'offset' | 'width'>): [Point2, Point2] {
-  const len = distance(wall.start, wall.end) || 1;
-  const ux = (wall.end.x - wall.start.x) / len;
-  const uz = (wall.end.z - wall.start.z) / len;
-  const at = (a: number) => ({ x: wall.start.x + ux * a, z: wall.start.z + uz * a });
-  return [at(opening.offset), at(opening.offset + opening.width)];
 }

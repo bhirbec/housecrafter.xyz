@@ -30,8 +30,10 @@ export interface TurnResult {
   select?: Id[];
   /** Edits the house refused that no later call of the same action made good: what was not done, whatever the model says. */
   unresolved: string[];
-  /** Broken invariants and design gaps this turn left in the house that were not there before it. */
+  /** After a whole-house request: broken invariants and design gaps the turn left that were not there before it. */
   gaps: string[];
+  /** After any other request: what the edit newly opened in the house's checks, for the person to know, not a failure. */
+  notices: string[];
 }
 
 const n = (v: number) => String(Number(v.toFixed(2)));
@@ -99,10 +101,19 @@ function houseGaps(house: House): string[] {
 }
 
 /**
+ * A request for a house, as opposed to one edit of it: only then is a room left without a door or a
+ * window the agent's to fix. Asked for "a WC in the bedroom", it must not be sent back to move it.
+ */
+function wantsWholeHouse(house: House, prompt: string): boolean {
+  return house.rooms.length === 0 || /\b(finish(ed)?|complete|whole|entire)\b/i.test(prompt);
+}
+
+/**
  * Runs one agent turn: asks the model, runs each tool call it returns through the domain actions,
  * hands the results (refusals included) back, and repeats until it answers in plain text. An answer
- * is not taken while a refused edit is unresolved or the turn left a gap in the house: the model is
- * sent back to it, at most `MAX_CORRECTIONS` times. Every edit of the turn is one undo step.
+ * is not taken while a refused edit is unresolved or, on a whole-house request, the turn left a gap
+ * in the house: the model is sent back to it, at most `MAX_CORRECTIONS` times. Every edit of the
+ * turn is one undo step.
  */
 export async function runTurn(options: TurnOptions): Promise<TurnResult> {
   const { history, send, selection } = options;
@@ -110,6 +121,7 @@ export async function runTurn(options: TurnOptions): Promise<TurnResult> {
   const messages: AgentMessage[] = [...options.messages, { role: 'user', content: options.prompt }];
   const before = history.state;
   const known = new Set(houseGaps(before));
+  const whole = wantsWholeHouse(before, options.prompt);
   let select: Id[] | undefined;
   // Refusals no later call of the same action has made good, oldest first.
   let pending: { name: string; text: string; retryable: boolean }[] = [];
@@ -121,7 +133,8 @@ export async function runTurn(options: TurnOptions): Promise<TurnResult> {
     ...(error !== undefined ? { error } : {}),
     ...(select ? { select } : {}),
     unresolved: pending.map((p) => p.text),
-    gaps: newGaps(),
+    gaps: whole ? newGaps() : [],
+    notices: whole ? [] : newGaps(),
   });
 
   history.beginGroup();
@@ -138,8 +151,11 @@ export async function runTurn(options: TurnOptions): Promise<TurnResult> {
       messages.push(reply.message);
       const calls = reply.message.toolCalls ?? [];
       if (calls.length === 0) {
-        const refused = pending.filter((p) => p.retryable);
-        const gaps = refused.length ? [] : newGaps();
+        // An answer that already says what was not done is the honest end of the turn: pressing it to retry
+        // got a 1.2 m door passed off as the 5 m one that was asked for.
+        const admitted = /\bnot done\b/i.test(reply.message.content);
+        const refused = admitted ? [] : pending.filter((p) => p.retryable);
+        const gaps = refused.length || !whole ? [] : newGaps();
         if ((refused.length === 0 && gaps.length === 0) || corrections >= MAX_CORRECTIONS) return finish('done');
         corrections++;
         messages.push({

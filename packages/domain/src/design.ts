@@ -6,12 +6,15 @@ import type { FixtureKind, House, Id, Opening, Point2, RoomUsage, Wall } from '.
 import { roomPolygon } from './validate.ts';
 
 export interface DesignWarning {
-  kind: 'no_entry_door' | 'room_without_door' | 'unreachable_room' | 'room_without_window' | 'interior_window' | 'room_overlap' | 'no_roof' | 'fixture_room';
+  kind: 'no_entry_door' | 'room_without_door' | 'unreachable_room' | 'room_without_window' | 'room_too_small' | 'passage_room' | 'interior_window' | 'room_overlap' | 'no_roof' | 'fixture_room';
   message: string;
   ids: Id[];
 }
 
 const DAYLIT = new Set<RoomUsage>(['living', 'bedroom', 'kitchen', 'dining', 'office']);
+
+/** The least floor area a room of each kind is usable at, m²: a living room 1.5 m wide passes every other check. */
+const MIN_AREA: Partial<Record<RoomUsage, number>> = { living: 12, bedroom: 7, kitchen: 5, dining: 7, bathroom: 3, office: 5 };
 
 const BELONGS: Partial<Record<FixtureKind, RoomUsage>> = {
   countertop: 'kitchen',
@@ -23,7 +26,7 @@ const BELONGS: Partial<Record<FixtureKind, RoomUsage>> = {
 };
 
 /** The rooms on each side of an opening: left of its wall, then right. */
-export function openingSides(house: House, opening: Opening, polygons = roomPolygons(house)): [Id[], Id[]] {
+function openingSides(house: House, opening: Opening, polygons = roomPolygons(house)): [Id[], Id[]] {
   const wall = house.walls.find((w) => w.id === opening.wallId);
   if (!wall) return [[], []];
   const len = wallLength(wall) || 1;
@@ -143,6 +146,33 @@ export function designWarnings(house: House): DesignWarning[] {
   if (!entry) {
     out.push({ kind: 'no_entry_door', message: 'No entry door: no door leads from outdoors into a ground-floor room', ids: [] });
   }
+  // A bedroom or a bathroom is where a route ends: nobody should cross one to reach another room.
+  const reachWithout = (blocked: Id): Set<string> => {
+    const seen = new Set<string>([outside(ground)]);
+    const todo = [outside(ground)];
+    while (todo.length) {
+      for (const next of links.get(todo.pop()!) ?? []) {
+        if (next !== blocked && !seen.has(next)) {
+          seen.add(next);
+          todo.push(next);
+        }
+      }
+    }
+    return seen;
+  };
+  for (const through of house.rooms) {
+    if (through.usage !== 'bedroom' && through.usage !== 'bathroom') continue;
+    const still = reachWithout(through.id);
+    for (const room of house.rooms) {
+      if (room.id !== through.id && reached.has(room.id) && !still.has(room.id)) {
+        out.push({
+          kind: 'passage_room',
+          message: `${name(room.id)} can only be reached through ${name(through.id)}; give it a door to a hall or a living room instead`,
+          ids: [room.id, through.id],
+        });
+      }
+    }
+  }
   for (const room of house.rooms) {
     if (!polygons.has(room.id)) continue;
     if (!doored.has(room.id)) out.push({ kind: 'room_without_door', message: `${name(room.id)} has no door`, ids: [room.id] });
@@ -159,6 +189,16 @@ export function designWarnings(house: House): DesignWarning[] {
       return wall !== undefined && wallSides(house, wall, polygons).includes(null);
     });
     if (outside) out.push({ kind: 'room_without_window', message: `${name(room.id)} has no window in an exterior wall`, ids: [room.id] });
+  }
+
+  for (const room of house.rooms) {
+    const poly = polygons.get(room.id);
+    const least = MIN_AREA[room.usage];
+    if (!poly || least === undefined) continue;
+    const area = polygonArea(poly);
+    if (area < least - 1e-6) {
+      out.push({ kind: 'room_too_small', message: `${name(room.id)} is ${Number(area.toFixed(1))} m²; a ${room.usage} room needs at least ${least} m²`, ids: [room.id] });
+    }
   }
 
   for (let i = 0; i < house.rooms.length; i++) {

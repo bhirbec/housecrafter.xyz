@@ -298,6 +298,24 @@ describe('materials and checks', () => {
     expect(check.ok && check.data).toMatchObject({ valid: true, issues: [], warnings: [{ kind: 'interior_window' }] });
   });
 
+  it('warns when a bedroom is the only way into another room', () => {
+    let h = ok(createHouse(), 'add_room', { name: 'Hall', usage: 'hall', rect: { x: 0, z: 0, width: 8, depth: 2 } });
+    h = ok(h, 'add_room', { name: 'Bedroom 1', usage: 'bedroom', rect: { x: 0, z: 2, width: 4, depth: 4 } });
+    h = ok(h, 'add_room', { name: 'Bedroom 2', usage: 'bedroom', rect: { x: 4, z: 2, width: 4, depth: 4 } });
+    h = ok(h, 'add_door', { wallId: wallBetween(h, 0, 0, 0, 2).id });
+    h = ok(h, 'add_door', { wallId: wallBetween(h, 0, 2, 4, 2).id });
+    const chained = ok(h, 'add_door', { wallId: wallBetween(h, 4, 2, 4, 6).id });
+    expect(designWarnings(chained).filter((w) => w.kind === 'passage_room')).toMatchObject([{ ids: ['room_3', 'room_2'], message: expect.stringContaining('Bedroom 2 (room_3) can only be reached through Bedroom 1 (room_2)') }]);
+    const direct = ok(chained, 'add_door', { wallId: wallBetween(h, 4, 2, 8, 2).id });
+    expect(designWarnings(direct).some((w) => w.kind === 'passage_room')).toBe(false);
+  });
+
+  it('warns about a room too small for its use', () => {
+    const h = ok(createHouse(), 'add_room', { name: 'Living', usage: 'living', rect: { x: 0, z: 0, width: 1.5, depth: 3.5 } });
+    expect(designWarnings(h).find((w) => w.kind === 'room_too_small')?.message).toBe('Living (room_1) is 5.3 m²; a living room needs at least 12 m²');
+    expect(designWarnings(twoRooms()).some((w) => w.kind === 'room_too_small')).toBe(false);
+  });
+
   it('warns about overlapping rooms and a fixture in the wrong room', () => {
     let h = ok(createHouse(), 'add_room', { name: 'Living', usage: 'living', rect: { x: 0, z: 0, width: 6, depth: 4 } });
     h = ok(h, 'add_room', { name: 'Bedroom', usage: 'bedroom', rect: { x: 0, z: 0, width: 3, depth: 4 } });

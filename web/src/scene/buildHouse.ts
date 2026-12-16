@@ -87,13 +87,17 @@ export function buildHouse(house: House, catalogue: MaterialCatalogue, options: 
     group.add(buildWall(wall, trims.get(wall.id)!, house.openings.filter((o) => o.wallId === wall.id), elevation(wall.levelId), mat, finish));
   }
 
-  for (const room of house.rooms) {
+  // Saved rooms can overlap: the smaller one's floor lies 1 cm above, so two floors never share a plane. From the plan view's 80 m the depth buffer resolves about 4 mm.
+  const outlines = house.rooms.flatMap((room) => {
     const poly = roomPolygon(house, room);
-    if (!poly) continue;
+    return poly ? [{ room, poly, area: Math.abs(THREE.ShapeUtils.area(poly.map((p) => new THREE.Vector2(p.x, p.z)))) }] : [];
+  });
+  outlines.sort((a, b) => b.area - a.area);
+  for (const [layer, { room, poly }] of outlines.entries()) {
     const shape = new THREE.Shape(poly.map((p) => new THREE.Vector2(p.x, -p.z)));
     const floor = new THREE.Mesh(metreUVs(new THREE.ShapeGeometry(shape)), mat("roomFloor", room.floorMaterial, undefined, { side: THREE.DoubleSide }));
     floor.rotation.x = -Math.PI / 2;
-    floor.position.y = elevation(room.levelId) + 0.02;
+    floor.position.y = elevation(room.levelId) + 0.02 + layer * 0.01;
     group.add(tag(floor, room.id, "roomFloor"));
     if (options.plan) continue;
     // Drawn from below only, so looking down into a house without its roof still shows the rooms.

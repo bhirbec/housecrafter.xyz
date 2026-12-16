@@ -242,11 +242,14 @@ export function mountWalk(container: HTMLElement, house: House, options: WalkOpt
     return door;
   }
 
-  for (const f of floorLayouts(house)) {
+  // Saved rooms can overlap: the smaller one's floor lies a hair above, so two floors never share a plane and flicker.
+  const area = (poly: { x: number; z: number }[]) => Math.abs(poly.reduce((sum, p, i) => sum + p.x * poly[(i + 1) % poly.length]!.z - poly[(i + 1) % poly.length]!.x * p.z, 0)) / 2;
+  const floors = floorLayouts(house).sort((a, b) => area(b.polygon) - area(a.polygon));
+  for (const [layer, f] of floors.entries()) {
     const shape = new THREE.Shape(f.polygon.map((p) => new THREE.Vector2(p.x, -p.z)));
     const floor = new THREE.Mesh(new THREE.ShapeGeometry(shape), lib.get(f.material, defaultMaterial('roomFloor')));
     floor.rotation.x = -Math.PI / 2;
-    floor.position.y = f.elevation + 0.005;
+    floor.position.y = f.elevation + 0.005 + layer * 0.003;
     floor.receiveShadow = true;
     addVisual(floor);
     if (f.elevation > 0.01) {
