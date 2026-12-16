@@ -2,6 +2,10 @@ import { summarize, type ActionResult, type History, type Id } from '@housecraft
 import type { AgentMessage, AgentReply, AgentRequest, ToolCall, ToolResult } from './types.ts';
 
 export const MAX_ROUNDS = 12;
+/** How many times one turn sends the model back to edits the house refused before taking its answer. */
+export const MAX_CORRECTIONS = 2;
+// Refusals a retry on the right wall or offset can fix; a malformed call is not one of them.
+const RETRYABLE = new Set(['out_of_range', 'conflict', 'not_found']);
 
 export interface TurnOptions {
   history: History;
@@ -77,6 +81,8 @@ export async function runTurn(options: TurnOptions): Promise<TurnResult> {
   const maxRounds = options.maxRounds ?? MAX_ROUNDS;
   const messages: AgentMessage[] = [...options.messages, { role: 'user', content: options.prompt }];
   let select: Id[] | undefined;
+  let refused: string[] = [];
+  let corrections = 0;
   const finish = (stop: TurnResult['stop'], error?: string): TurnResult => ({
     messages,
     stop,
@@ -97,9 +103,20 @@ export async function runTurn(options: TurnOptions): Promise<TurnResult> {
       }
       messages.push(reply.message);
       const calls = reply.message.toolCalls ?? [];
-      if (calls.length === 0) return finish('done');
+      if (calls.length === 0) {
+        if (refused.length === 0 || corrections >= MAX_CORRECTIONS) return finish('done');
+        corrections++;
+        messages.push({
+          role: 'user',
+          content: `[Housecrafter check] Your last tool round left ${refused.length} refused edit(s) unresolved: ${refused.join('; ')}. The house list has every wall's real ends and length. Retry each on a wall piece it fits, or say exactly which could not be done and why. Do not offer to continue later.`,
+        });
+        refused = [];
+        continue;
+      }
+      refused = [];
       for (const call of calls) {
         const result = execute(history, call);
+        if (!result.ok && RETRYABLE.has(result.error.code)) refused.push(`${call.name} ${result.error.message}`);
         if (result.ok && result.select) select = result.select;
         messages.push({ role: 'tool', toolCallId: call.id, name: call.name, content: JSON.stringify(result) });
       }
