@@ -25,10 +25,28 @@ export interface TurnResult {
   select?: Id[];
 }
 
-/** The house as the model sees it every round: levels and the objects on them, one per line. */
+const n = (v: number) => String(Number(v.toFixed(2)));
+
+/**
+ * The house as the model sees it every round, one object per line. Walls carry their ends and
+ * length, openings their wall and span, rooms their walls: `add_room` splits shared walls, so an id
+ * the model remembers from an earlier round can be a shorter piece by now.
+ */
 export function houseSummary(history: History): string {
-  return summarize(history.state)
-    .map((o) => `${o.id} ${o.type} "${o.label}"${o.levelId && o.type !== 'level' ? ` on ${o.levelId}` : ''}`)
+  const house = history.state;
+  const detail = (id: Id): string => {
+    const w = house.walls.find((x) => x.id === id);
+    if (w) {
+      const length = Math.hypot(w.end.x - w.start.x, w.end.z - w.start.z);
+      return ` from (${n(w.start.x)}, ${n(w.start.z)}) to (${n(w.end.x)}, ${n(w.end.z)}), length ${n(length)} m`;
+    }
+    const o = house.openings.find((x) => x.id === id);
+    if (o) return ` in ${o.wallId} at ${n(o.offset)}–${n(o.offset + o.width)} m from its start`;
+    const r = house.rooms.find((x) => x.id === id);
+    return r ? ` walls ${r.wallIds.join(', ')}` : '';
+  };
+  return summarize(house)
+    .map((o) => `${o.id} ${o.type} "${o.label}"${o.levelId && o.type !== 'level' ? ` on ${o.levelId}` : ''}${detail(o.id)}`)
     .join('\n');
 }
 
