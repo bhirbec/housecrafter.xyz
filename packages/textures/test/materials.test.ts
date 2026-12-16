@@ -1,27 +1,38 @@
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { createMaterialRegistry, SURFACE_SLOTS, checkMaterial } from '@housecrafter/domain';
+import {
+  createMaterialRegistry,
+  FIXTURE_KINDS,
+  RAILING_KINDS,
+  SURFACE_SLOTS,
+  checkMaterial,
+} from '@housecrafter/domain';
 import { describe, expect, it } from 'vitest';
-import { MATERIALS } from '../src/index.ts';
+import { DEFAULT_MATERIALS, FACADE_MATERIAL, MATERIALS, defaultMaterial } from '../src/index.ts';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
+const CC0 = '[CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/)';
 
 describe('texture manifest', () => {
-  it('ships about forty materials covering the house', () => {
-    expect(MATERIALS.length).toBeGreaterThanOrEqual(40);
+  it('ships about fifty-five materials covering the house', () => {
+    expect(MATERIALS.length).toBeGreaterThanOrEqual(55);
     const categories = new Set(MATERIALS.map((m) => m.category));
     for (const c of ['roof', 'woodFloor', 'tile', 'carpet', 'interiorWall', 'facade']) expect(categories).toContain(c);
   });
 
   it('has unique ids, valid slots and every referenced map on disk', () => {
     expect(new Set(MATERIALS.map((m) => m.id)).size).toBe(MATERIALS.length);
+    expect(new Set(MATERIALS.map((m) => m.name)).size).toBe(MATERIALS.length);
     for (const m of MATERIALS) {
       expect(m.allowedSlots.length).toBeGreaterThan(0);
+      expect(new Set(m.allowedSlots).size, m.id).toBe(m.allowedSlots.length);
       for (const s of m.allowedSlots) expect(SURFACE_SLOTS).toContain(s);
       for (const p of Object.values(m.maps)) expect(existsSync(`${root}/${p}`), `${m.id}: ${p}`).toBe(true);
+      expect(m.maps.thumb).toBe(`assets/${m.id}/thumb.jpg`);
       expect(m.tileSizeMeters.u).toBeGreaterThan(0);
       expect(m.tileSizeMeters.v).toBeGreaterThan(0);
       expect(m.credit.url).toBe(`https://ambientcg.com/a/${m.id}`);
+      expect(m.credit.verified, m.id).toMatch(/^\d{4}-\d{2}-\d{2}$/);
     }
   });
 
@@ -29,8 +40,23 @@ describe('texture manifest', () => {
     for (const slot of SURFACE_SLOTS) {
       expect(MATERIALS.some((m) => m.allowedSlots.includes(slot)), slot).toBe(true);
     }
-    for (const slot of ['openingFrame', 'doorLeaf', 'fixture'] as const) {
+    for (const slot of ['openingFrame', 'doorLeaf', 'fixture', 'column', 'railing', 'chimney'] as const) {
       expect(MATERIALS.filter((m) => m.allowedSlots.includes(slot)).length, slot).toBeGreaterThanOrEqual(2);
+    }
+  });
+
+  it('allows every default on the slot it is the default of', () => {
+    const registry = createMaterialRegistry(MATERIALS);
+    for (const slot of SURFACE_SLOTS) expect(checkMaterial(registry, DEFAULT_MATERIALS[slot], slot), slot).toBeNull();
+    for (const slot of ['wallLeft', 'wallRight'] as const) {
+      expect(checkMaterial(registry, FACADE_MATERIAL, slot), `façade on ${slot}`).toBeNull();
+    }
+    // `defaults.ts` keeps its per-kind table private, so walk every kind the domain knows.
+    for (const kind of FIXTURE_KINDS) {
+      expect(checkMaterial(registry, defaultMaterial('fixture', kind), 'fixture'), kind).toBeNull();
+    }
+    for (const kind of RAILING_KINDS) {
+      expect(checkMaterial(registry, defaultMaterial('railing', kind), 'railing'), kind).toBeNull();
     }
   });
 
@@ -49,10 +75,29 @@ describe('texture manifest', () => {
     }
   });
 
-  it('credits every material in CREDITS.md', () => {
-    const credits = readFileSync(`${root}/CREDITS.md`, 'utf8');
-    for (const m of MATERIALS) expect(credits, m.id).toContain(`| ${m.credit.url} | CC0 1.0 |`);
-    expect(credits.match(/\| https:\/\/ambientcg\.com\/a\//g)?.length).toBe(MATERIALS.length);
+  it('ships a JPEG thumb under 15 KB for every material', () => {
+    for (const m of MATERIALS) {
+      const thumb = readFileSync(`${root}/${m.maps.thumb}`);
+      expect([thumb[0], thumb[1], thumb[2]], m.id).toEqual([0xff, 0xd8, 0xff]);
+      expect(thumb.length, m.id).toBeLessThan(15 * 1024);
+    }
+  });
+
+  it('lists exactly the shipped materials in CREDITS.md, one row each', () => {
+    const rows = readFileSync(`${root}/CREDITS.md`, 'utf8')
+      .split('\n')
+      .filter((line) => line.includes('| https://ambientcg.com/a/'))
+      .map((line) => line.split('|').slice(1, -1).map((cell) => cell.trim()));
+    expect(rows.length).toBe(MATERIALS.length);
+    const bySource = new Map(rows.map((row) => [row[2], row]));
+    for (const m of MATERIALS) {
+      const [name, asset, , licence, verified] = bySource.get(m.credit.url) ?? [];
+      expect(name, m.id).toBe(m.name);
+      // ambientCG's display name is the asset id spaced out: "Wood Floor 066 A".
+      expect(asset?.replaceAll(' ', ''), m.id).toBe(m.id);
+      expect(licence, m.id).toBe(CC0);
+      expect(verified, m.id).toBe(m.credit.verified);
+    }
   });
 
   it('plugs into the domain material registry', () => {
