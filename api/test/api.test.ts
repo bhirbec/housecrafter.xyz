@@ -1,30 +1,16 @@
-import { generateKeyPairSync, sign, type KeyObject } from "node:crypto";
+import { generateKeyPairSync } from "node:crypto";
 import type { FastifyInstance } from "fastify";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { buildApp } from "../src/app.js";
 import { loadConfig } from "../src/config.js";
+import { jwt, jwtKey, web } from "./clerk.js";
 
-// A throwaway key pair stands in for the Clerk instance's signing key; the API gets only the public half.
-// `cat` is the header Clerk puts on session tokens; verifyToken refuses tokens without it.
-const clerkKey = generateKeyPairSync("rsa", { modulusLength: 2048 });
 const otherKey = generateKeyPairSync("rsa", { modulusLength: 2048 });
-const web = "http://localhost:5173";
-
-function jwt(claims: Record<string, unknown>, key: KeyObject = clerkKey.privateKey) {
-  const now = Math.floor(Date.now() / 1000);
-  const part = (value: object) => Buffer.from(JSON.stringify(value)).toString("base64url");
-  const body = `${part({ alg: "RS256", typ: "JWT", kid: "ins_test", cat: "cl_B7d4PD111AAA" })}.${part({
-    sub: "user_123", azp: web, iss: "https://clerk.example.test", iat: now - 5, nbf: now - 5, exp: now + 60,
-    ...claims,
-  })}`;
-  return `${body}.${sign("RSA-SHA256", Buffer.from(body), key).toString("base64url")}`;
-}
 
 let app: FastifyInstance;
 const me = (headers: Record<string, string> = {}) => app.inject({ method: "GET", url: "/api/me", headers });
 
 beforeAll(async () => {
-  const jwtKey = clerkKey.publicKey.export({ type: "spki", format: "pem" }).toString();
   app = await buildApp(loadConfig({ CLERK_JWT_KEY: jwtKey }));
 });
 afterAll(() => app.close());
