@@ -1,7 +1,39 @@
-import { defineConfig } from "vite";
+import { cpSync, createReadStream, statSync } from "node:fs";
+import { resolve, sep } from "node:path";
+import { fileURLToPath } from "node:url";
+import { defineConfig, type Plugin } from "vite";
 import react from "@vitejs/plugin-react";
 
+const TEXTURES = fileURLToPath(new URL("../packages/textures/assets", import.meta.url));
+
+/** Serves `packages/textures/assets` at `/textures` in dev and copies it into the build output. */
+function textureAssets(): Plugin {
+  let outDir = "dist";
+  return {
+    name: "housecrafter-textures",
+    configResolved(config) {
+      outDir = resolve(config.root, config.build.outDir);
+    },
+    configureServer(server) {
+      server.middlewares.use("/textures", (req, res, next) => {
+        const file = resolve(TEXTURES, "." + decodeURIComponent((req.url ?? "").split("?")[0]!));
+        if (!file.startsWith(TEXTURES + sep) || !file.endsWith(".jpg")) return next();
+        try {
+          if (!statSync(file).isFile()) return next();
+        } catch {
+          return next();
+        }
+        res.setHeader("Content-Type", "image/jpeg");
+        createReadStream(file).pipe(res);
+      });
+    },
+    writeBundle() {
+      cpSync(TEXTURES, resolve(outDir, "textures"), { recursive: true });
+    },
+  };
+}
+
 export default defineConfig({
-  plugins: [react()],
+  plugins: [react(), textureAssets()],
   server: { port: 5173 },
 });

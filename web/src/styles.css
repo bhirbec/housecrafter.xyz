@@ -50,3 +50,9 @@ a { color: #1f5fbf; }
 .object-list li button.selected { background: #dbe7fb; font-weight: 600; }
 .error { color: #b42318; font-size: 0.85rem; margin: 8px 0 0; }
 .error code { background: #fde8e6; padding: 1px 4px; border-radius: 3px; }
+
+.credits { height: 100%; overflow: auto; padding: 24px 32px; box-sizing: border-box; }
+.credits table { border-collapse: collapse; }
+.credits th, .credits td { text-align: left; padding: 6px 14px 6px 0; border-bottom: 1px solid #e1e4e8; vertical-align: middle; }
+.credits img { display: block; object-fit: cover; border-radius: 4px; }
+.credit-line { font-weight: 600; }
