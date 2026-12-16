@@ -1,0 +1,16 @@
+{
+  "name": "housecrafter-smoke-tests",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "description": "Smoke test of a deployed Housecrafter site.",
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "smoke": "node site.mjs"
+  },
+  "dependencies": {
+    "playwright": "^1.66.0"
+  }
+}
