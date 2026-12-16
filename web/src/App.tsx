@@ -1,10 +1,11 @@
 import { lazy, Suspense, type ReactNode } from "react";
 import { ClerkProvider, Show, SignIn, SignOutButton, SignUp } from "@clerk/react";
-import { Link, NavLink, Route, Routes, useNavigate } from "react-router-dom";
+import { Link, NavLink, Route, Routes, useLocation, useNavigate } from "react-router-dom";
 import { clerkPublishableKey } from "./clerk";
 import { Credits } from "./pages/Credits";
 import { Landing } from "./pages/Landing";
 import { Privacy, Terms } from "./pages/Legal";
+import { ThemePicker } from "./ThemePicker";
 
 const Workspace = lazy(() => import("./pages/Workspace").then((m) => ({ default: m.Workspace })));
 const BlogRoutes = lazy(() => import("./blog/Blog").then((m) => ({ default: m.BlogRoutes })));
@@ -84,8 +85,9 @@ function ClerkApp({ publishableKey }: { publishableKey: string }) {
 }
 
 function Shell({ auth, children }: { auth: ReactNode; children: ReactNode }) {
+  const editor = useLocation().pathname === "/app";
   return (
-    <div className="shell">
+    <div className={editor ? "shell shell-editor" : "shell"}>
       <header className="header">
         <Link to="/" className="brand">Housecrafter</Link>
         <nav className="nav">
@@ -94,10 +96,14 @@ function Shell({ auth, children }: { auth: ReactNode; children: ReactNode }) {
           <NavLink to="/blog">Blog</NavLink>
           <NavLink to="/credits">Credits</NavLink>
         </nav>
-        <div className="header-auth">{auth}</div>
+        <div className="header-auth">
+          <ThemePicker />
+          {auth}
+        </div>
       </header>
       <main className="main">{children}</main>
-      <footer className="footer">
+      {/* The editor's canvas takes the whole window below the bar. */}
+      <footer className="footer" hidden={editor}>
         <nav className="footer-nav" aria-label="Footer">
           <Link to="/">Home</Link>
           <Link to="/app">App</Link>

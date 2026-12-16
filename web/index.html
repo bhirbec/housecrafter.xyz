@@ -5,6 +5,13 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>Housecrafter: design your house in 3D in the browser</title>
     <meta name="description" content="Housecrafter is a browser 3D editor for designing a house: walls, rooms, doors, windows, roofs and real CC0 textures, saved in your browser." />
+    <script>
+      try {
+        var t = localStorage.getItem("housecrafter-theme");
+        if (t !== "light" && t !== "dark") t = matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
+        document.documentElement.dataset.theme = t;
+      } catch (e) {}
+    </script>
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
   </head>
   <body>
