@@ -60,8 +60,8 @@ describe("launcher placement", () => {
     const r = run(house, planAdd("wc", ctx(house)));
     if (!r.ok) throw new Error(r.error.message);
     const wc = r.state.fixtures[0]!;
+    // The bathroom, not the first room; the action backs it onto a wall there.
     expect(wc.roomId).toBe(house.rooms.find((x) => x.usage === "bathroom")!.id);
-    // 0.1 m of wall, 2 cm of air, then half its 0.7 m depth.
     const gaps = [wc.position.x - 4, 7 - wc.position.x, wc.position.z, 4 - wc.position.z];
     expect(Math.min(...gaps)).toBeCloseTo(0.47);
     expect(planAdd("wc", ctx(createHouse()))).toMatchObject({ kind: "error" });

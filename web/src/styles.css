@@ -74,6 +74,8 @@ input, select, textarea { color: var(--text); background: var(--surface); border
 .menu { position: absolute; top: 42px; left: 0; z-index: 2; min-width: 200px; padding: 6px; display: grid; }
 .menu [role="menuitem"] { padding: 8px 10px; border: none; border-radius: var(--radius-sm); background: none; color: var(--text); font: inherit; text-align: left; text-decoration: none; cursor: pointer; }
 .menu [role="menuitem"]:hover, .menu [role="menuitem"]:focus-visible { background: var(--surface-2); }
+.menu-ask { margin: 4px 10px 8px; max-width: 220px; font-size: var(--text-sm); line-height: 1.4; }
+.menu .menu-danger { color: var(--danger); font-weight: 600; }
 .menu hr { width: 100%; border: none; border-top: 1px solid var(--border); margin: 4px 0; }
 .segment { display: flex; height: 36px; overflow: hidden; }
 .segment button { padding: 0 12px; border: none; background: none; color: var(--text-2); font-size: var(--text-sm); font-weight: 600; cursor: pointer; }

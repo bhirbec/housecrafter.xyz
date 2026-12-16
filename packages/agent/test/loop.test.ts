@@ -102,11 +102,12 @@ describe('runTurn', () => {
       () => ({ role: 'assistant', content: 'I started the house and can continue.' }),
       () => ({ role: 'assistant', content: '', toolCalls: [call('c4', 'add_window', { wallId: rest(), offset: 4.6, width: 1.2 })] }),
       () => ({ role: 'assistant', content: 'The living room has its window.' }),
-      // Sent back once more: two rooms without a door, no entry and no roof are not a finished house.
+      // Sent back once more: two rooms without a door, a bedroom without a window, no entry and no roof are not a finished house.
       () => ({ role: 'assistant', content: '', toolCalls: [
         call('c5', 'add_door', { wallId: 'wall_1', offset: 1 }),
         call('c6', 'add_door', { wallId: history.state.walls.find((w) => w.start.z === 5 && w.end.z === 5)!.id, offset: 5 }),
         call('c7', 'set_roof', {}),
+        call('c8', 'add_window', { wallId: history.state.walls.find((w) => w.start.z === -4 && w.end.z === -4)!.id, offset: 0.9 }),
       ] }),
       () => ({ role: 'assistant', content: 'Finished: two rooms, doors, a window and a roof.' }),
     ];
@@ -125,7 +126,7 @@ describe('runTurn', () => {
     expect(refusal.error.code).toBe('out_of_range');
     expect(requests[3]!.messages.at(-1)).toMatchObject({ role: 'user', content: expect.stringContaining('1 refused edit(s) unresolved: add_window') });
     expect(history.state.openings[0]).toMatchObject({ kind: 'window', wallId: rest(), offset: 4.6 });
-    expect(requests[5]!.messages.at(-1)).toMatchObject({ role: 'user', content: expect.stringMatching(/still has 4 gap\(s\): No entry door.*has no door.*has no door.*no roof/) });
+    expect(requests[5]!.messages.at(-1)).toMatchObject({ role: 'user', content: expect.stringMatching(/still has 5 gap\(s\): No entry door.*has no door.*has no door.*Bedroom 1 \(room_2\) has no window.*no roof/) });
     expect(turn).toMatchObject({ unresolved: [], gaps: [] });
     expect(validateHouse(history.state)).toEqual([]);
 

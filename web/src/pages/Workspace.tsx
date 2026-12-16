@@ -88,7 +88,7 @@ export function Editor({ userId }: { userId: string }) {
     const plan: AddPlan =
       pick.type === "wall" && wall
         ? openingOn(store.house, pick.entryId as "door" | "window", wall, point)
-        : fixtureIn(context(), pick.entryId as Parameters<typeof fixtureIn>[1], id, point);
+        : fixtureIn(pick.entryId as Parameters<typeof fixtureIn>[0], id);
     const failure = runPlan(plan, pick.entryId);
     setPickError(failure);
     if (!failure) setPick(null);
@@ -148,7 +148,6 @@ export function Editor({ userId }: { userId: string }) {
             onUndo={store.undo}
             onRedo={store.redo}
             onReset={() => {
-              if (!window.confirm("Start again from an empty house with one level? Undo cannot bring the current one back.")) return;
               store.reset();
               select(null);
             }}

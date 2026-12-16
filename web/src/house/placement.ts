@@ -1,5 +1,4 @@
 import {
-  FIXTURE_SIZES,
   designWarnings,
   nearestOpeningOffset,
   roofFootprint,
@@ -139,38 +138,6 @@ export function openingOn(house: House, kind: "door" | "window", wall: Wall, poi
   return { kind: "run", action: kind === "door" ? "add_door" : "add_window", input: { wallId: wall.id, offset } };
 }
 
-/** Fixture positions with their back against each wall of `roomId`, the nearest to `near` first. */
-function againstWalls(house: House, roomId: string, kind: FixtureKind, near: Point2): unknown[] {
-  const room = house.rooms.find((r) => r.id === roomId);
-  const poly = room && roomPolygon(house, room);
-  if (!room || !poly) return [];
-  const size = FIXTURE_SIZES[kind];
-  const cx = poly.reduce((s, p) => s + p.x, 0) / poly.length;
-  const cz = poly.reduce((s, p) => s + p.z, 0) / poly.length;
-  const out: { input: unknown; d: number }[] = [];
-  for (const wallId of room.wallIds) {
-    const wall = house.walls.find((w) => w.id === wallId);
-    if (!wall) continue;
-    const len = Math.hypot(wall.end.x - wall.start.x, wall.end.z - wall.start.z);
-    const u = { x: (wall.end.x - wall.start.x) / len, z: (wall.end.z - wall.start.z) / len };
-    // The wall's normal that points into the room.
-    let n = { x: -u.z, z: u.x };
-    const mid = { x: (wall.start.x + wall.end.x) / 2, z: (wall.start.z + wall.end.z) / 2 };
-    if ((cx - mid.x) * n.x + (cz - mid.z) * n.z < 0) n = { x: -n.x, z: -n.z };
-    const inset = wall.thickness / 2 + size.depth / 2 + 0.02;
-    const doors = house.openings.filter((o) => o.wallId === wall.id && o.kind === "door");
-    for (let a = size.width / 2 + 0.3; a <= len - size.width / 2 - 0.3 + 1e-6; a += 0.25) {
-      // Not in front of a door of this wall.
-      if (doors.some((o) => a + size.width / 2 > o.offset - 0.1 && a - size.width / 2 < o.offset + o.width + 0.1)) continue;
-      const position = { x: round(wall.start.x + u.x * a + n.x * inset, 0.01), z: round(wall.start.z + u.z * a + n.z * inset, 0.01) };
-      // Three.js turns local +z (the fixture's front) to (sin θ, cos θ): face it into the room.
-      const rotation = (Math.round((Math.atan2(n.x, n.z) * 180) / Math.PI) + 360) % 360;
-      out.push({ input: { roomId, kind, position, rotation }, d: Math.hypot(position.x - near.x, position.z - near.z) });
-    }
-  }
-  return out.sort((p, q) => p.d - q.d).map((p) => p.input);
-}
-
 function roomFor(house: House, kind: string, selectedId: string | null, centre: Point2): string | undefined {
   const usage: RoomUsage = KITCHEN.has(kind) ? "kitchen" : "bathroom";
   const selected = house.rooms.find((r) => r.id === selectedId)?.id ?? house.fixtures.find((f) => f.id === selectedId)?.roomId;
@@ -192,14 +159,9 @@ function inPolygon(p: Point2, poly: Point2[]): boolean {
   return hit;
 }
 
-/** A fixture of `kind` in `roomId`: against a wall where it fits, else at the room's middle so the action explains. */
-export function fixtureIn(ctx: AddContext, kind: FixtureKind, roomId: string, near: Point2 = ctx.centre): AddPlan {
-  const room = ctx.house.rooms.find((r) => r.id === roomId);
-  const poly = (room && roomPolygon(ctx.house, room)) ?? [];
-  const middle = poly.length
-    ? { x: round(poly.reduce((s, p) => s + p.x, 0) / poly.length, 0.05), z: round(poly.reduce((s, p) => s + p.z, 0) / poly.length, 0.05) }
-    : ctx.centre;
-  return firstAccepted(ctx, "add_fixture", [...againstWalls(ctx.house, roomId, kind, near), { roomId, kind, position: middle }]);
+/** A fixture of `kind` in `roomId`; with no position the action stands it against a free stretch of wall. */
+export function fixtureIn(kind: FixtureKind, roomId: string): AddPlan {
+  return { kind: "run", action: "add_fixture", input: { roomId, kind } };
 }
 
 /** What picking launcher entry `entryId` does with sensible defaults, in view and on the selection where it has one. */
@@ -211,7 +173,7 @@ export function planAdd(entryId: string, ctx: AddContext): AddPlan {
   if (FIXTURES.has(entryId)) {
     if (house.rooms.length === 0) return { kind: "error", message: "Add a room first: fixtures stand inside a room." };
     const roomId = roomFor(house, entryId, selectedId, ctx.centre);
-    return roomId ? fixtureIn(ctx, entryId as FixtureKind, roomId) : { kind: "pick", type: "room", prompt: "Pick the room it goes in" };
+    return roomId ? fixtureIn(entryId as FixtureKind, roomId) : { kind: "pick", type: "room", prompt: "Pick the room it goes in" };
   }
 
   switch (entryId) {

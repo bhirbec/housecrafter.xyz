@@ -391,7 +391,7 @@
     "type": "function",
     "function": {
       "name": "add_door",
-      "description": "Cut a door into a wall. It must fit inside the wall and not overlap another opening.",
+      "description": "Cut a door into a wall. It must fit inside the wall, 0.2 m clear of its corners and of any wall joining it, and 0.1 m from other openings.",
       "parameters": {
         "type": "object",
         "properties": {
@@ -401,7 +401,7 @@
           },
           "offset": {
             "type": "number",
-            "description": "Distance from the wall’s start to the opening’s near edge, m.",
+            "description": "Distance from the wall’s start to the opening’s near edge, m. Leave it out to centre the opening on the wall, or as near the centre as it fits.",
             "minimum": 0
           },
           "width": {
@@ -433,8 +433,7 @@
           }
         },
         "required": [
-          "wallId",
-          "offset"
+          "wallId"
         ],
         "additionalProperties": false
       }
@@ -444,7 +443,7 @@
     "type": "function",
     "function": {
       "name": "add_window",
-      "description": "Cut a window into a wall. It must fit inside the wall, below its top, and not overlap another opening.",
+      "description": "Cut a window into a wall. It must fit inside the wall and below its top, 0.2 m clear of its corners and of any wall joining it, and 0.1 m from other openings.",
       "parameters": {
         "type": "object",
         "properties": {
@@ -454,7 +453,7 @@
           },
           "offset": {
             "type": "number",
-            "description": "Distance from the wall’s start to the opening’s near edge, m.",
+            "description": "Distance from the wall’s start to the opening’s near edge, m. Leave it out to centre the opening on the wall, or as near the centre as it fits.",
             "minimum": 0
           },
           "width": {
@@ -476,8 +475,7 @@
           }
         },
         "required": [
-          "wallId",
-          "offset"
+          "wallId"
         ],
         "additionalProperties": false
       }
@@ -497,7 +495,7 @@
           },
           "offset": {
             "type": "number",
-            "description": "Distance from the wall’s start to the opening’s near edge, m.",
+            "description": "Distance from the wall’s start to the opening’s near edge, m. Leave it out to centre the opening on the wall, or as near the centre as it fits.",
             "minimum": 0
           },
           "width": {
@@ -784,7 +782,7 @@
     "type": "function",
     "function": {
       "name": "add_fixture",
-      "description": "Add fixed kitchen or bathroom equipment to a room: countertop, sink, cabinet (tall built-in), washbasin, shower, bathtub or wc. Its footprint must be inside the room and clear of every wall; at rotation 0 its back is towards -Z.",
+      "description": "Add fixed kitchen or bathroom equipment to a room: countertop, sink, cabinet (tall built-in), washbasin, shower, bathtub or wc. Leave out position (and rotation) to stand it with its back against a free stretch of the room’s walls. A given footprint must be inside the room, clear of every wall and of other fixtures; at rotation 0 its back is towards -Z.",
       "parameters": {
         "type": "object",
         "properties": {
@@ -853,8 +851,7 @@
         },
         "required": [
           "roomId",
-          "kind",
-          "position"
+          "kind"
         ],
         "additionalProperties": false
       }

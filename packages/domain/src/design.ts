@@ -6,10 +6,12 @@ import type { FixtureKind, House, Id, Opening, Point2, RoomUsage, Wall } from '.
 import { roomPolygon } from './validate.ts';
 
 export interface DesignWarning {
-  kind: 'no_entry_door' | 'room_without_door' | 'unreachable_room' | 'interior_window' | 'room_overlap' | 'no_roof' | 'fixture_room';
+  kind: 'no_entry_door' | 'room_without_door' | 'unreachable_room' | 'room_without_window' | 'interior_window' | 'room_overlap' | 'no_roof' | 'fixture_room';
   message: string;
   ids: Id[];
 }
+
+const DAYLIT = new Set<RoomUsage>(['living', 'bedroom', 'kitchen', 'dining', 'office']);
 
 const BELONGS: Partial<Record<FixtureKind, RoomUsage>> = {
   countertop: 'kitchen',
@@ -98,6 +100,7 @@ export function designWarnings(house: House): DesignWarning[] {
     links.set(b, (links.get(b) ?? new Set()).add(a));
   };
   const doored = new Set<Id>();
+  const windowed = new Set<Id>();
   let entry = false;
   for (const o of house.openings) {
     const wall = house.walls.find((w) => w.id === o.wallId);
@@ -110,7 +113,7 @@ export function designWarnings(house: House): DesignWarning[] {
           message: `Window ${o.id} on ${wall.id} is in an interior wall, between ${name(left[0]!)} and ${name(right[0]!)}; windows belong in exterior walls`,
           ids: [o.id, wall.id],
         });
-      }
+      } else for (const id of [...left, ...right]) windowed.add(id);
       continue;
     }
     for (const id of [...left, ...right]) doored.add(id);
@@ -146,6 +149,16 @@ export function designWarnings(house: House): DesignWarning[] {
     else if (entry && !reached.has(room.id)) {
       out.push({ kind: 'unreachable_room', message: `${name(room.id)} cannot be reached from the entry door through doors`, ids: [room.id] });
     }
+  }
+
+  // Daylight for the rooms people stay in, where the room has an outside wall to put a window in.
+  for (const room of house.rooms) {
+    if (!DAYLIT.has(room.usage) || windowed.has(room.id) || !polygons.has(room.id)) continue;
+    const outside = room.wallIds.some((id) => {
+      const wall = house.walls.find((w) => w.id === id);
+      return wall !== undefined && wallSides(house, wall, polygons).includes(null);
+    });
+    if (outside) out.push({ kind: 'room_without_window', message: `${name(room.id)} has no window in an exterior wall`, ids: [room.id] });
   }
 
   for (let i = 0; i < house.rooms.length; i++) {

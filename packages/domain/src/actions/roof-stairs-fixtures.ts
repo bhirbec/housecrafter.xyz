@@ -1,5 +1,7 @@
+import { convexOverlap, rectangleCorners, wallLength } from '../geometry.ts';
 import { LIMITS, levelsByElevation, nextId, roofLevel } from '../house.ts';
-import type { Change, Fixture, FixtureKind, Point2, Roof, Size3, Stair } from '../types.ts';
+import type { ActionResult, Change, Fixture, FixtureKind, House, Point2, Roof, Room, Size3, Stair } from '../types.ts';
+import { roomPolygon } from '../validate.ts';
 import { FIXTURE_KINDS, ROOF_SHAPES } from '../types.ts';
 import { S, commit, defineAction, defined, fail, findById, isFailure, replace } from './common.ts';
 
@@ -160,31 +162,77 @@ const fixtureFields = {
 
 type FixtureInput = { position?: Point2; rotation?: number; size?: Partial<Size3> };
 
-export const addFixture = defineAction<{ roomId: string; kind: FixtureKind; position: Point2 } & FixtureInput>({
+/** How far in front of a door, on both sides of its wall, nothing is stood: room to walk through it. */
+const DOOR_CLEARANCE = 0.9;
+
+/**
+ * Places for a fixture with its back against each wall of `room`, facing in: along every wall in
+ * 25 cm steps, 2 cm off its face, leaving the way through each of the room's doors clear.
+ */
+function againstWalls(state: House, room: Room, size: Size3): { position: Point2; rotation: number }[] {
+  const poly = roomPolygon(state, room);
+  if (!poly) return [];
+  const cx = poly.reduce((sum, p) => sum + p.x, 0) / poly.length;
+  const cz = poly.reduce((sum, p) => sum + p.z, 0) / poly.length;
+  const round = (v: number) => Math.round(v * 100) / 100;
+  const out: { position: Point2; rotation: number }[] = [];
+  const doorways = state.openings.flatMap((o) => {
+    const wall = o.kind === 'door' && room.wallIds.includes(o.wallId) ? state.walls.find((w) => w.id === o.wallId) : undefined;
+    if (!wall) return [];
+    const len = wallLength(wall);
+    const u = { x: (wall.end.x - wall.start.x) / len, z: (wall.end.z - wall.start.z) / len };
+    const mid = o.offset + o.width / 2;
+    const turn = (-Math.atan2(u.z, u.x) * 180) / Math.PI;
+    return [rectangleCorners({ x: wall.start.x + u.x * mid, z: wall.start.z + u.z * mid }, o.width + 0.2, 2 * DOOR_CLEARANCE, turn)];
+  });
+  for (const wallId of room.wallIds) {
+    const wall = state.walls.find((w) => w.id === wallId);
+    if (!wall) continue;
+    const len = wallLength(wall);
+    const u = { x: (wall.end.x - wall.start.x) / len, z: (wall.end.z - wall.start.z) / len };
+    // The wall's normal that points into the room.
+    let n = { x: -u.z, z: u.x };
+    if ((cx - (wall.start.x + wall.end.x) / 2) * n.x + (cz - (wall.start.z + wall.end.z) / 2) * n.z < 0) n = { x: -n.x, z: -n.z };
+    const inset = wall.thickness / 2 + size.depth / 2 + 0.02;
+    // Three.js turns local +z, the fixture's front, to (sin θ, cos θ): face it into the room.
+    const rotation = (Math.round((Math.atan2(n.x, n.z) * 180) / Math.PI) + 360) % 360;
+    for (let a = size.width / 2 + 0.3; a <= len - size.width / 2 - 0.3 + 1e-6; a += 0.25) {
+      const position = { x: round(wall.start.x + u.x * a + n.x * inset), z: round(wall.start.z + u.z * a + n.z * inset) };
+      const footprint = rectangleCorners(position, size.width, size.depth, rotation);
+      if (!doorways.some((d) => convexOverlap(footprint, d))) out.push({ position, rotation });
+    }
+  }
+  return out;
+}
+
+export const addFixture = defineAction<{ roomId: string; kind: FixtureKind } & FixtureInput>({
   name: 'add_fixture',
   description:
-    'Add fixed kitchen or bathroom equipment to a room: countertop, sink, cabinet (tall built-in), washbasin, shower, bathtub or wc. Its footprint must be inside the room and clear of every wall; at rotation 0 its back is towards -Z.',
+    'Add fixed kitchen or bathroom equipment to a room: countertop, sink, cabinet (tall built-in), washbasin, shower, bathtub or wc. Leave out position (and rotation) to stand it with its back against a free stretch of the room’s walls. A given footprint must be inside the room, clear of every wall and of other fixtures; at rotation 0 its back is towards -Z.',
   input_schema: S.object(
     { roomId: S.id('Room id.'), kind: { type: 'string', enum: FIXTURE_KINDS }, ...fixtureFields },
-    ['roomId', 'kind', 'position'],
+    ['roomId', 'kind'],
   ),
   apply(state, input) {
     const room = findById(state.rooms, input.roomId, 'room', 'roomId');
     if (isFailure(room)) return room;
-    const fixture: Fixture = {
-      id: nextId(state, 'fixture'),
-      roomId: room.id,
-      kind: input.kind,
-      position: input.position,
-      rotation: input.rotation ?? 0,
-      size: { ...FIXTURE_SIZES[input.kind], ...defined(input.size ?? {}) },
+    const size = { ...FIXTURE_SIZES[input.kind], ...defined(input.size ?? {}) };
+    const id = nextId(state, 'fixture');
+    const at = (position: Point2, rotation: number): ActionResult => {
+      const fixture: Fixture = { id, roomId: room.id, kind: input.kind, position, rotation, size };
+      return commit(
+        state,
+        { ...state, fixtures: [...state.fixtures, fixture] },
+        [{ text: `Added ${fixture.kind} ${fixture.id} in ${room.name}`, ids: [fixture.id] }],
+        [fixture.id],
+      );
     };
-    return commit(
-      state,
-      { ...state, fixtures: [...state.fixtures, fixture] },
-      [{ text: `Added ${fixture.kind} ${fixture.id} in ${room.name}`, ids: [fixture.id] }],
-      [fixture.id],
-    );
+    if (input.position) return at(input.position, input.rotation ?? 0);
+    for (const spot of againstWalls(state, room, size)) {
+      const placed = at(spot.position, input.rotation ?? spot.rotation);
+      if (placed.ok) return placed;
+    }
+    return fail('conflict', `${room.name} (${room.id}) has no free stretch of wall for a ${input.kind}; give a position, or make room`, 'roomId');
   },
 });
 

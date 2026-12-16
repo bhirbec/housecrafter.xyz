@@ -109,6 +109,35 @@ describe('opening bounds', () => {
   });
 });
 
+describe('placing without a position', () => {
+  it('centres a door on its wall, or puts it as near the middle as other openings allow', () => {
+    const h = twoRooms();
+    const wall = wallBetween(h, 0, 0, 0, 4);
+    const first = ok(h, 'add_door', { wallId: wall.id });
+    expect(first.openings[0]).toMatchObject({ offset: 1.55, width: 0.9 });
+    const second = ok(first, 'add_window', { wallId: wall.id, width: 1 });
+    expect(second.openings[1]!.offset).toBe(2.55);
+    expect(refused(second, 'add_window', { wallId: wall.id, width: 2 })).toMatchObject({ code: 'conflict', field: 'wallId' });
+  });
+
+  it('stands a fixture with its back to a wall, facing into the room, clear of the doorway and of other fixtures', () => {
+    let h = ok(createHouse(), 'add_room', { name: 'Bath', usage: 'bathroom', rect: { x: 0, z: 0, width: 3, depth: 2.4 } });
+    h = ok(h, 'add_door', { wallId: wallBetween(h, 0, 0, 3, 0).id });
+    for (const kind of ['wc', 'washbasin', 'shower'] as const) h = ok(h, 'add_fixture', { roomId: 'room_1', kind });
+    for (const f of h.fixtures) {
+      // 0.1 m of wall, 2 cm of air, then half the fixture's depth, from whichever wall it backs onto.
+      const gaps = [f.position.x, 3 - f.position.x, f.position.z, 2.4 - f.position.z];
+      expect(Math.min(...gaps), f.kind).toBeCloseTo(0.12 + f.size.depth / 2, 1);
+      // The door is centred on the z = 0 wall (x 1.05–1.95): 0.9 m in front of it stays free.
+      const half = Math.max(f.size.width, f.size.depth) / 2;
+      expect(f.position.z - half > 0.9 || f.position.x + half < 0.95 || f.position.x - half > 2.05, `${f.kind} off the doorway`).toBe(true);
+    }
+    expect(h.fixtures[0]).toMatchObject({ kind: 'wc', rotation: 270 });
+    const small = ok(createHouse(), 'add_room', { name: 'Cupboard', rect: { x: 0, z: 0, width: 1.2, depth: 1.2 } });
+    expect(refused(small, 'add_fixture', { roomId: 'room_1', kind: 'bathtub' }).message).toMatch(/no free stretch of wall for a bathtub/);
+  });
+});
+
 describe('walls and their openings', () => {
   it('refuses shortening a wall past its opening, with the reason', () => {
     let h = ok(createHouse(), 'add_wall', { start: { x: 0, z: 0 }, end: { x: 5, z: 0 } });
@@ -254,14 +283,16 @@ describe('materials and checks', () => {
 
   it('warns about what a finished house still lacks, and stops once it is there', () => {
     const h = twoRooms();
-    expect(designWarnings(h).map((w) => w.kind)).toEqual(['no_entry_door', 'room_without_door', 'room_without_door', 'no_roof']);
+    expect(designWarnings(h).map((w) => w.kind)).toEqual(['no_entry_door', 'room_without_door', 'room_without_door', 'room_without_window', 'room_without_window', 'no_roof']);
     let done = ok(h, 'add_door', { wallId: wallBetween(h, 0, 0, 0, 4).id, offset: 1.5 });
-    expect(designWarnings(done).map((w) => w.kind)).toEqual(['room_without_door', 'no_roof']);
+    expect(designWarnings(done).map((w) => w.kind)).toEqual(['room_without_door', 'room_without_window', 'room_without_window', 'no_roof']);
     done = ok(done, 'add_door', { wallId: wallBetween(h, 4, 0, 4, 4).id, offset: 1.5 });
     done = ok(done, 'set_roof', {});
+    done = ok(done, 'add_window', { wallId: wallBetween(h, 0, 0, 4, 0).id, offset: 1.4 });
+    done = ok(done, 'add_window', { wallId: wallBetween(h, 4, 0, 8, 0).id, offset: 1.4 });
     expect(designWarnings(done)).toEqual([]);
     const windowed = ok(done, 'add_window', { wallId: wallBetween(h, 4, 0, 4, 4).id, offset: 0.2, width: 1 });
-    expect(designWarnings(windowed)).toMatchObject([{ kind: 'interior_window', ids: ['window_1', wallBetween(h, 4, 0, 4, 4).id] }]);
+    expect(designWarnings(windowed)).toMatchObject([{ kind: 'interior_window', ids: ['window_3', wallBetween(h, 4, 0, 4, 4).id] }]);
     const check = run(windowed, 'validate_house', {});
     expect(check.ok && check.data).toMatchObject({ valid: true, issues: [], warnings: [{ kind: 'interior_window' }] });
   });

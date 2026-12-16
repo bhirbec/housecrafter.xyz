@@ -22,19 +22,23 @@ interface Props {
 /** The editor's bar: it floats over the canvas with no band of its own, and only its controls take clicks. */
 export function EditorBar(p: Props) {
   const [menu, setMenu] = useState(false);
+  const [confirming, setConfirming] = useState(false);
   const [theme, setThemeState] = useState<Theme>(currentTheme);
   const root = useRef<HTMLDivElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
 
   useEffect(() => {
-    if (!menu) return;
+    if (!menu) {
+      setConfirming(false);
+      return;
+    }
     root.current?.querySelector<HTMLElement>("[role=menuitem]")?.focus();
     const outside = (e: PointerEvent) => {
       if (!root.current?.contains(e.target as Node)) setMenu(false);
     };
     document.addEventListener("pointerdown", outside);
     return () => document.removeEventListener("pointerdown", outside);
-  }, [menu]);
+  }, [menu, confirming]);
 
   const onMenuKey = (e: React.KeyboardEvent) => {
     const items = [...(root.current?.querySelectorAll<HTMLElement>("[role=menuitem]") ?? [])];
@@ -64,23 +68,39 @@ export function EditorBar(p: Props) {
           </button>
           {menu && (
             <div className="menu floating" role="menu" aria-label="Housecrafter" onKeyDown={onMenuKey}>
-              <Link role="menuitem" to="/">Home</Link>
-              <Link role="menuitem" to="/blog">Blog</Link>
-              <Link role="menuitem" to="/credits">Texture credits</Link>
-              <hr />
-              <button
-                type="button"
-                role="menuitem"
-                onClick={() => {
-                  setMenu(false);
-                  p.onReset();
-                }}
-              >
-                Start a new house…
-              </button>
-              <SignOutButton>
-                <button type="button" role="menuitem">Sign out</button>
-              </SignOutButton>
+              {confirming ? (
+                <>
+                  {/* Asked here, not in a browser dialog: the house it erases is the only copy. */}
+                  <p className="menu-ask">Erase this house and start from an empty one? Undo cannot bring it back.</p>
+                  <button type="button" role="menuitem" onClick={() => setConfirming(false)}>
+                    Keep my house
+                  </button>
+                  <button
+                    type="button"
+                    role="menuitem"
+                    className="menu-danger"
+                    onClick={() => {
+                      setMenu(false);
+                      p.onReset();
+                    }}
+                  >
+                    Erase and start new
+                  </button>
+                </>
+              ) : (
+                <>
+                  <Link role="menuitem" to="/">Home</Link>
+                  <Link role="menuitem" to="/blog">Blog</Link>
+                  <Link role="menuitem" to="/credits">Texture credits</Link>
+                  <hr />
+                  <button type="button" role="menuitem" onClick={() => setConfirming(true)}>
+                    Start a new house…
+                  </button>
+                  <SignOutButton>
+                    <button type="button" role="menuitem">Sign out</button>
+                  </SignOutButton>
+                </>
+              )}
             </div>
           )}
         </div>

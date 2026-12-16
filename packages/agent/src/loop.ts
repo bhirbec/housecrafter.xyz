@@ -1,7 +1,8 @@
 import { designWarnings, roomPolygon, summarize, validateHouse, wallSides, type ActionResult, type History, type House, type Id } from '@housecrafter/domain';
 import type { AgentMessage, AgentReply, AgentRequest, ToolCall, ToolResult } from './types.ts';
 
-export const MAX_ROUNDS = 16;
+// A finished house is some forty edits and a few repairs; MilliSketch's loop allows the same.
+export const MAX_ROUNDS = 24;
 /** How many times one turn sends the model back to refused edits or to gaps it left before taking its answer. */
 export const MAX_CORRECTIONS = 3;
 // Refusals a retry on the right wall or offset can fix; a malformed call is not one of them.
@@ -68,9 +69,11 @@ export function houseSummary(history: History): string {
     const rail = house.railings.find((x) => x.id === id);
     return rail ? ` from (${n(rail.start.x)}, ${n(rail.start.z)}) to (${n(rail.end.x)}, ${n(rail.end.z)})` : '';
   };
-  return summarize(house)
-    .map((o) => `${o.id} ${o.type} "${o.label}"${o.levelId && o.type !== 'level' ? ` on ${o.levelId}` : ''}${detail(o.id)}`)
-    .join('\n');
+  const lines = summarize(house).map((o) => `${o.id} ${o.type} "${o.label}"${o.levelId && o.type !== 'level' ? ` on ${o.levelId}` : ''}${detail(o.id)}`);
+  // What the house still lacks goes with it every round, so the model sees a gap close instead of learning of it at the end.
+  const gaps = houseGaps(house);
+  if (gaps.length) lines.push('', 'Open checks:', ...gaps.map((g) => `- ${g}`));
+  return lines.join('\n');
 }
 
 function toolResult(result: ActionResult): ToolResult {
