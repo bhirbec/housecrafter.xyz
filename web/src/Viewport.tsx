@@ -152,7 +152,9 @@ export function Viewport({ house, catalogue, selectedId, onSelect }: Props) {
     s.render();
   }, [house, selectedId]);
 
-  useEffect(() => stage.current?.showGrid(gridOn), [gridOn]);
+  useEffect(() => {
+    stage.current?.showGrid(gridOn);
+  }, [gridOn]);
 
   return (
     <div className="viewport-wrap">
