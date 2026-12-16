@@ -1,7 +1,7 @@
 import { useState } from "react";
-import type { ActionError, ActionResult } from "@housecrafter/domain";
+import type { ActionError, ActionResult, MaterialInfo } from "@housecrafter/domain";
 import type { HouseStore } from "../house/useHouseStore";
-import type { MaterialCatalogue } from "../house/materials";
+import { categoryLabel, type MaterialCatalogue } from "../house/materials";
 import { ActionForm, ErrorLine } from "./ActionForm";
 import { GROUPS, createSpecs, editSpec, listObjects } from "./specs";
 
@@ -84,12 +84,14 @@ export function ObjectsPanel({ store, catalogue, selectedId, onSelect }: Props) 
                 value={current ?? ""}
                 onChange={(e) => run("apply_material", { target: selectedId, slot, materialId: e.target.value || null })}
               >
-                <option value="">Default</option>
-                {catalogue.materials
-                  .filter((m) => m.allowedSlots.includes(slot))
-                  .map((m) => (
-                    <option key={m.id} value={m.id}>{m.name}</option>
-                  ))}
+                <option value="">None (plain colour)</option>
+                {byCategory(catalogue.materials.filter((m) => m.allowedSlots.includes(slot))).map(([category, items]) => (
+                  <optgroup key={category} label={categoryLabel(category)}>
+                    {items.map((m) => (
+                      <option key={m.id} value={m.id}>{m.name}</option>
+                    ))}
+                  </optgroup>
+                ))}
               </select>
             </label>
           ))}
@@ -130,4 +132,10 @@ export function ObjectsPanel({ store, catalogue, selectedId, onSelect }: Props) 
       </section>
     </div>
   );
+}
+
+function byCategory(materials: readonly MaterialInfo[]): [string, MaterialInfo[]][] {
+  const groups = new Map<string, MaterialInfo[]>();
+  for (const m of materials) groups.set(m.category, [...(groups.get(m.category) ?? []), m]);
+  return [...groups];
 }

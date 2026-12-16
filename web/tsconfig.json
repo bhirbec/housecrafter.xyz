@@ -13,7 +13,9 @@
     "skipLibCheck": true,
     "noEmit": true,
     "allowImportingTsExtensions": true,
-    "types": ["vite/client"]
+    "types": ["vite/client", "node"],
+    // packages/textures imports domain types but has no node_modules of its own in a fresh checkout.
+    "paths": { "@housecrafter/domain": ["../packages/domain/src/index.ts"] }
   },
   "include": ["src", "vite.config.ts"]
 }

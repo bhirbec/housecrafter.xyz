@@ -1,6 +1,7 @@
 import * as THREE from "three";
 import { roomPolygon, type House, type Opening, type Wall } from "@housecrafter/domain";
 import type { MaterialCatalogue } from "../house/materials";
+import { metreUVs, surfaceMaterial } from "./surfaces";
 
 const COLORS = {
   wall: "#efe9df",
@@ -25,10 +26,10 @@ export function buildHouse(house: House, catalogue: MaterialCatalogue): THREE.Gr
   const group = new THREE.Group();
   const levels = new Map(house.levels.map((l) => [l.id, l]));
   const elevation = (levelId: string) => levels.get(levelId)?.elevation ?? 0;
-  const mat = (id: string | undefined, fallback: string, extra: THREE.MeshLambertMaterialParameters = {}) =>
-    new THREE.MeshLambertMaterial({ color: (id && catalogue.look(id)?.color) || fallback, ...extra });
-  const box = (w: number, h: number, d: number, material: THREE.Material | THREE.Material[], id: string) => {
-    const mesh = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), material);
+  const mat = (id: string | undefined, fallback: string, extra: THREE.MeshStandardMaterialParameters = {}) =>
+    surfaceMaterial(id ? catalogue.look(id) : undefined, fallback, extra);
+  const box = (w: number, h: number, d: number, material: THREE.Material | THREE.Material[], id: string, at?: THREE.Vector3) => {
+    const mesh = new THREE.Mesh(metreUVs(new THREE.BoxGeometry(w, h, d), at), material);
     mesh.userData.objectId = id;
     return mesh;
   };
@@ -41,7 +42,7 @@ export function buildHouse(house: House, catalogue: MaterialCatalogue): THREE.Gr
     const poly = roomPolygon(house, room);
     if (!poly) continue;
     const shape = new THREE.Shape(poly.map((p) => new THREE.Vector2(p.x, -p.z)));
-    const floor = new THREE.Mesh(new THREE.ShapeGeometry(shape), mat(room.floorMaterial, COLORS.floor, { side: THREE.DoubleSide }));
+    const floor = new THREE.Mesh(metreUVs(new THREE.ShapeGeometry(shape)), mat(room.floorMaterial, COLORS.floor, { side: THREE.DoubleSide }));
     floor.rotation.x = -Math.PI / 2;
     floor.position.y = elevation(room.levelId) + 0.02;
     floor.userData.objectId = room.id;
@@ -84,8 +85,8 @@ export function buildHouse(house: House, catalogue: MaterialCatalogue): THREE.Gr
   return group;
 }
 
-type MatFn = (id: string | undefined, fallback: string, extra?: THREE.MeshLambertMaterialParameters) => THREE.Material;
-type BoxFn = (w: number, h: number, d: number, m: THREE.Material | THREE.Material[], id: string) => THREE.Mesh;
+type MatFn = (id: string | undefined, fallback: string, extra?: THREE.MeshStandardMaterialParameters) => THREE.Material;
+type BoxFn = (w: number, h: number, d: number, m: THREE.Material | THREE.Material[], id: string, at?: THREE.Vector3) => THREE.Mesh;
 
 /** A wall in its own frame (x along the wall, z towards its right side), split around its openings. */
 function buildWall(wall: Wall, openings: Opening[], y: number, mat: MatFn, box: BoxFn): THREE.Group {
@@ -102,8 +103,9 @@ function buildWall(wall: Wall, openings: Opening[], y: number, mat: MatFn, box: 
   const faces = [left, left, left, left, right, left];
   const piece = (a: number, b: number, y0: number, y1: number) => {
     if (b - a < 1e-3 || y1 - y0 < 1e-3) return;
-    const m = box(b - a, y1 - y0, wall.thickness, faces, wall.id);
-    m.position.set((a + b) / 2, (y0 + y1) / 2, 0);
+    const at = new THREE.Vector3((a + b) / 2, (y0 + y1) / 2, 0);
+    const m = box(b - a, y1 - y0, wall.thickness, faces, wall.id, at);
+    m.position.copy(at);
     g.add(m);
   };
 
@@ -155,7 +157,7 @@ function buildRoof(house: House, levelId: string, shape: string, pitch: number, 
   const base = level.elevation + (own.length ? Math.max(...own.map((w) => w.height)) : level.height);
 
   if (shape === "flat") {
-    const slab = new THREE.Mesh(new THREE.BoxGeometry(x1 - x0, 0.15, z1 - z0), material);
+    const slab = new THREE.Mesh(metreUVs(new THREE.BoxGeometry(x1 - x0, 0.15, z1 - z0)), material);
     slab.position.set((x0 + x1) / 2, base + 0.075, (z0 + z1) / 2);
     return slab;
   }
@@ -177,6 +179,7 @@ function buildRoof(house: House, levelId: string, shape: string, pitch: number, 
   const geometry = new THREE.BufferGeometry();
   geometry.setAttribute("position", new THREE.Float32BufferAttribute(tris.flat(2), 3));
   geometry.computeVertexNormals();
+  metreUVs(geometry);
   return new THREE.Mesh(geometry, material);
 }
 
@@ -195,7 +198,7 @@ export function highlight(root: THREE.Object3D, id: string | null): void {
     if (!(o instanceof THREE.Mesh)) return;
     const on = id !== null && o.userData.objectId === id;
     for (const m of Array.isArray(o.material) ? o.material : [o.material]) {
-      if (m instanceof THREE.MeshLambertMaterial) m.emissive.setHex(on ? 0x2a5cff : 0x000000).multiplyScalar(on ? 0.45 : 1);
+      if (m instanceof THREE.MeshStandardMaterial) m.emissive.setHex(on ? 0x2a5cff : 0x000000).multiplyScalar(on ? 0.45 : 1);
     }
   });
 }

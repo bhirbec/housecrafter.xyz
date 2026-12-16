@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { useAuth } from "@clerk/react";
 import { Viewport } from "../Viewport";
-import { placeholderCatalogue } from "../house/materials";
+import { textureCatalogue } from "../house/materials";
 import { useHouseStore } from "../house/useHouseStore";
 import { ObjectsPanel } from "../panel/ObjectsPanel";
 import { listObjects } from "../panel/specs";
@@ -14,7 +14,7 @@ export function Workspace() {
 }
 
 export function Editor({ userId }: { userId: string }) {
-  const catalogue = placeholderCatalogue;
+  const catalogue = textureCatalogue;
   const store = useHouseStore(userId, catalogue);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const selected = selectedId && listObjects(store.house).some((e) => e.id === selectedId) ? selectedId : null;
