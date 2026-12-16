@@ -36,5 +36,8 @@ function textureAssets(): Plugin {
 export default defineConfig({
   base: "/",
   plugins: [react(), textureAssets()],
-  server: { port: 5173 },
+  // packages/agent has no node_modules of its own: its domain import resolves to web's copy.
+  resolve: { dedupe: ["@housecrafter/domain"] },
+  // The agent calls the API at /api; locally that is api/ on its default port (api/README.md).
+  server: { port: 5173, proxy: { "/api": "http://127.0.0.1:8787" } },
 });

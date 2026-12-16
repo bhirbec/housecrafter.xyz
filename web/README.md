@@ -13,7 +13,20 @@ npm run dev                  # http://localhost:5173
 
 `VITE_CLERK_PUBLISHABLE_KEY` is the publishable key (`pk_test_…` / `pk_live_…`) of the Housecrafter Clerk application, whose allowed origins must include `http://localhost:5173` (and `https://housecrafter.xyz` in production). `.env.local` is git-ignored; never commit a key.
 
-Checks: `npm run typecheck` and `npm run build` (which type-checks first).
+Checks: `npm run typecheck`, `npm test` (Vitest) and `npm run build` (which type-checks first).
+
+### With the agent
+
+The Agent tab calls `POST /api/agent` on the same origin; `npm run dev` proxies `/api` to the API at `http://127.0.0.1:8787`. Run the API in a second terminal (see [`api/README.md`](../api/README.md)) with the same Clerk instance as the web app and the OpenAI key server-side only:
+
+```sh
+cd api
+npm install
+cp .env.example .env   # set CLERK_JWT_KEY (or CLERK_SECRET_KEY) and OPENAI_API_KEY_FILE=/absolute/path/to/.open-ai.key
+node --env-file=.env --import tsx src/server.ts
+```
+
+The browser holds no model key and there is no `VITE_*` variable for one. Without the API the tab says the API is unreachable; without a key on the API it shows the server's 503.
 
 ## Static hosting
 
@@ -35,10 +48,11 @@ Routing happens in the browser, so **every client route must fall back to `index
 - Materials are the real ambientCG textures of `packages/textures` (`src/house/materials.ts`), grouped by category in each slot's picker; a slot no texture covers would offer a labelled flat-colour placeholder (none today). Surfaces carry UVs in metres (`src/scene/surfaces.ts`), so each map repeats every `tileSizeMeters`.
 - The texture JPEGs are served at `/textures` by a plugin in `vite.config.ts` in dev, and copied to `dist/textures` by `npm run build`.
 - New walls, rooms, roofs and stairs get starting materials through `apply_material`, in the same undo step as the add: brick outdoors, white plaster on wall sides facing a room and on ceilings, oak floors and stairs, ash frames and oak door leaves, clay pantile roofs (`src/house/defaults.ts`).
+- Agent tab: a request typed in the tab runs `@housecrafter/agent`'s turn (`src/agent/`): each round is a `POST /api/agent` with the Clerk session token (`getToken()`), and each tool call the model returns runs through the store's `apply`, so it is drawn, saved and undoable like an Objects-tab edit (one undo step per edit). The tab lists every applied edit, refusals as `code message`, and the agent's answer; Stop aborts the request and keeps the edits made so far.
 
 ## Not done yet
 
-- Walk-through, the AI agent, redo, server-side saving.
+- Walk-through, redo, server-side saving.
 - Deployment and the production Clerk instance.
 
 Clerk comes from `@clerk/react`, the current name of the deprecated `@clerk/clerk-react`.
