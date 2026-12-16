@@ -20,6 +20,7 @@ Checks: `npm run typecheck` and `npm run build` (which type-checks first).
 - `/`: the pitch, a link to `/app`, and a header with Home / App.
 - `/app`: signed-out visitors get Clerk's sign-in (with its link to sign up). Signed-in users get the workspace and a Sign out button in the header. `/sign-in` and `/sign-up` are Clerk's own pages.
 - With no key, `/app` says "Clerk is not configured". There is no other way in.
+- Sign-in methods are the Clerk application's own (email address + password, no social providers); the code configures none. Its bot protection shows a Cloudflare check during sign-up.
 - Workspace placeholder: a full-height Three.js canvas (blue sky, green ground) and a right panel with an empty **Objects** tab and a disabled **Agent** tab.
 - `houseStorageKey(userId)` in `src/storage.ts` returns `housecrafter:house:<clerk user id>` for per-account local saves.
 
