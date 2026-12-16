@@ -1,9 +1,10 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import * as THREE from "three";
-import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import type { House } from "@housecrafter/domain";
 import type { MaterialCatalogue } from "./house/materials";
 import { buildHouse, disposeTree, highlight } from "./scene/buildHouse";
+import { VIEW_DIRECTIONS, type ViewName, createControls, frameBox } from "./scene/controls";
+import { createGrid } from "./scene/grid";
 import { disposeTextures, onTextureLoad } from "./scene/surfaces";
 
 const SKY = 0x87ceeb;
@@ -13,6 +14,8 @@ interface Stage {
   render(): void;
   setHouse(group: THREE.Group): void;
   house: THREE.Group | null;
+  view(name: ViewName): void;
+  showGrid(on: boolean): void;
 }
 
 interface Props {
@@ -22,12 +25,13 @@ interface Props {
   onSelect(id: string | null): void;
 }
 
-/** The house in 3D over a green ground and blue sky; drag to orbit, click an object to select it. */
+/** The house in 3D over a metre grid on green ground; orbit, pan and zoom as in MilliSketch, click an object to select it. */
 export function Viewport({ house, catalogue, selectedId, onSelect }: Props) {
   const host = useRef<HTMLDivElement>(null);
   const stage = useRef<Stage | null>(null);
   const onSelectRef = useRef(onSelect);
   onSelectRef.current = onSelect;
+  const [gridOn, setGridOn] = useState(true);
 
   useEffect(() => {
     const el = host.current!;
@@ -48,16 +52,33 @@ export function Viewport({ house, catalogue, selectedId, onSelect }: Props) {
     ground.rotation.x = -Math.PI / 2;
     scene.add(ground);
 
+    const grid = createGrid();
+    scene.add(grid.mesh);
+
     const camera = new THREE.PerspectiveCamera(50, 1, 0.1, 5000);
     camera.position.set(13, 7, 15);
-    const controls = new OrbitControls(camera, renderer.domElement);
+    const controls = createControls(camera, renderer.domElement);
     controls.target.set(3, 2, 1.5);
-    controls.maxPolarAngle = Math.PI / 2 - 0.02;
     controls.update();
 
     const s: Stage = {
       house: null,
-      render: () => renderer.render(scene, camera),
+      render: () => {
+        grid.update(controls.target, camera.position.distanceTo(controls.target));
+        renderer.render(scene, camera);
+      },
+      view(name) {
+        const box = s.house ? new THREE.Box3().setFromObject(s.house) : new THREE.Box3();
+        const { position, target } = frameBox(box, VIEW_DIRECTIONS[name], camera.fov, camera.aspect);
+        camera.position.copy(position);
+        controls.target.copy(target);
+        controls.update();
+        s.render();
+      },
+      showGrid(on) {
+        grid.mesh.visible = on;
+        s.render();
+      },
       setHouse(group) {
         if (s.house) {
           scene.remove(s.house);
@@ -71,10 +92,15 @@ export function Viewport({ house, catalogue, selectedId, onSelect }: Props) {
     stage.current = s;
     onTextureLoad(s.render);
     controls.addEventListener("change", s.render);
+    // Damping keeps the view moving after the pointer lets go, so the controls need a frame loop.
+    let frame = requestAnimationFrame(function tick() {
+      controls.update();
+      frame = requestAnimationFrame(tick);
+    });
 
     // A click is a press and release that barely moved; anything longer is an orbit drag.
     let down: { x: number; y: number } | null = null;
-    const onDown = (e: PointerEvent) => (down = { x: e.clientX, y: e.clientY });
+    const onDown = (e: PointerEvent) => (down = e.button === 0 ? { x: e.clientX, y: e.clientY } : null);
     const onUp = (e: PointerEvent) => {
       if (!down || Math.hypot(e.clientX - down.x, e.clientY - down.y) > 4 || !s.house) return;
       const rect = renderer.domElement.getBoundingClientRect();
@@ -100,8 +126,10 @@ export function Viewport({ house, catalogue, selectedId, onSelect }: Props) {
     resize();
 
     return () => {
+      cancelAnimationFrame(frame);
       observer.disconnect();
       controls.dispose();
+      grid.dispose();
       if (s.house) disposeTree(s.house);
       onTextureLoad(() => {});
       disposeTextures();
@@ -124,5 +152,17 @@ export function Viewport({ house, catalogue, selectedId, onSelect }: Props) {
     s.render();
   }, [house, selectedId]);
 
-  return <div ref={host} className="viewport" data-testid="viewport" />;
+  useEffect(() => stage.current?.showGrid(gridOn), [gridOn]);
+
+  return (
+    <div className="viewport-wrap">
+      <div ref={host} className="viewport" data-testid="viewport" />
+      <div className="view-tools" role="group" aria-label="View">
+        <button onClick={() => stage.current?.view("iso")} title="Frame the whole house">Fit</button>
+        <button onClick={() => stage.current?.view("top")}>Top</button>
+        <button onClick={() => stage.current?.view("front")}>Front</button>
+        <button aria-pressed={gridOn} onClick={() => setGridOn((on) => !on)}>Grid</button>
+      </div>
+    </div>
+  );
 }
