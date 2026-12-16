@@ -33,3 +33,20 @@ a { color: #1f5fbf; }
 .tab-body { padding: 16px; }
 .object-list { list-style: none; margin: 0; padding: 0; }
 .muted { color: #6b7480; margin: 0; }
+.panel { width: 340px; }
+.tab-body { overflow-y: auto; flex: 1; min-height: 0; }
+.objects section { margin-bottom: 16px; }
+.objects h3 { font-size: 0.85rem; text-transform: uppercase; letter-spacing: 0.04em; color: #4a5563; margin: 0 0 8px; }
+.objects h4 { font-size: 0.8rem; margin: 8px 0 4px; color: #6b7480; }
+.toolbar { display: flex; gap: 8px; margin-bottom: 12px; }
+.objects button, .objects select, .objects input { font: inherit; font-size: 0.85rem; }
+.objects button { border: 1px solid #c9ced6; background: #fff; border-radius: 6px; padding: 4px 10px; cursor: pointer; }
+.objects button:disabled { color: #9aa3ad; cursor: not-allowed; }
+.objects button.danger { color: #b42318; border-color: #f1b5ae; margin-top: 8px; }
+.action-form { display: grid; gap: 6px; margin-top: 8px; }
+.field { display: grid; grid-template-columns: 120px 1fr; align-items: center; gap: 8px; font-size: 0.85rem; margin-top: 6px; }
+.field input, .field select { width: 100%; min-width: 0; padding: 3px 6px; }
+.object-list li button { width: 100%; text-align: left; border: none; padding: 4px 6px; border-radius: 4px; }
+.object-list li button.selected { background: #dbe7fb; font-weight: 600; }
+.error { color: #b42318; font-size: 0.85rem; margin: 8px 0 0; }
+.error code { background: #fde8e6; padding: 1px 4px; border-radius: 3px; }
