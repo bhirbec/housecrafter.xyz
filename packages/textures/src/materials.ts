@@ -8,6 +8,8 @@ export interface TextureMaps {
   normal: string;
   roughness: string;
   ao?: string;
+  /** 160 px square of the colour map, for pickers: a few KB instead of a 1K map. */
+  thumb: string;
 }
 
 export interface TextureMaterial extends MaterialInfo {
@@ -15,11 +17,23 @@ export interface TextureMaterial extends MaterialInfo {
   /** Real-world size one repeat of the maps covers, in metres (u along the image width). */
   tileSizeMeters: { u: number; v: number };
   maps: TextureMaps;
-  credit: { source: 'ambientCG'; url: string; author: 'Lennart Demes'; license: 'CC0 1.0' };
+  /** `verified` is the ISO date the asset was last looked up through ambientCG's API (see CREDITS.md). */
+  credit: { source: 'ambientCG'; url: string; author: 'Lennart Demes'; license: 'CC0 1.0'; verified: string };
 }
+
+/** Bump when the CREDITS.md check is rerun for every asset; the test holds the two together. */
+const VERIFIED = '2026-12-16';
 
 const WALLS: SurfaceSlot[] = ['wallLeft', 'wallRight'];
 const OPENING: SurfaceSlot[] = ['doorLeaf', 'openingFrame'];
+// Brick, stone and render: a wall face, a pier or a chimney stack.
+const MASONRY: SurfaceSlot[] = [...WALLS, 'column', 'chimney'];
+// Painted plaster carries on over the ceiling and around a column.
+const PLASTER: SurfaceSlot[] = [...WALLS, 'roomCeiling', 'column'];
+// Stone slabs: floors, wall cladding, steps, worktops and columns.
+const SLAB: SurfaceSlot[] = ['roomFloor', ...WALLS, 'stair', 'fixture', 'column'];
+// Timber and painted timber: doors and frames, built-in cabinets, posts, balustrades and fences.
+const JOINERY: SurfaceSlot[] = [...OPENING, 'fixture', 'column', 'railing'];
 
 function material(
   id: string,
@@ -42,8 +56,15 @@ function material(
       normal: `${dir}/normal.jpg`,
       roughness: `${dir}/roughness.jpg`,
       ...(hasAo ? { ao: `${dir}/ao.jpg` } : {}),
+      thumb: `${dir}/thumb.jpg`,
     },
-    credit: { source: 'ambientCG', url: `https://ambientcg.com/a/${id}`, author: 'Lennart Demes', license: 'CC0 1.0' },
+    credit: {
+      source: 'ambientCG',
+      url: `https://ambientcg.com/a/${id}`,
+      author: 'Lennart Demes',
+      license: 'CC0 1.0',
+      verified: VERIFIED,
+    },
   };
 }
 
@@ -53,12 +74,15 @@ export const MATERIALS: readonly TextureMaterial[] = [
   material('RoofingTiles001', 'Slate scale roof', 'roof', ['roof'], 1.8, 1.8, false), // est.
   material('RoofingTiles006', 'Terracotta flat tile roof', 'roof', ['roof'], 3.2, 3.2, true),
   material('RoofingTiles014A', 'Clay pantile roof', 'roof', ['roof'], 2.9, 2.9, true),
+  material('RoofingTiles015A', 'Grey pantile roof', 'roof', ['roof'], 2.9, 2.9, true),
   material('RoofingTiles003', 'Rectangular slate roof', 'roof', ['roof'], 2.0, 2.0, false), // est.
+  material('Gravel035', 'Roof gravel', 'roof', ['roof'], 1.9, 1.9, true),
 
   material('WoodFloor043', 'Rustic oak planks', 'woodFloor', ['roomFloor', 'stair'], 1.3, 0.65, true),
   material('WoodFloor051', 'Light oak strip floor', 'woodFloor', ['roomFloor', 'stair'], 1.8, 1.8, true),
   material('WoodFloor064', 'Walnut strip floor', 'woodFloor', ['roomFloor', 'stair'], 2.0, 2.0, false), // est.
   material('WoodFloor070', 'Basket-weave parquet', 'woodFloor', ['roomFloor'], 1.2, 1.2, false), // est.
+  material('WoodFloor034', 'Rustic herringbone parquet', 'woodFloor', ['roomFloor'], 1.9, 1.9, true),
   material('WoodFloor066A', 'Light oak laminate', 'woodFloor', ['roomFloor', 'stair'], 2.0, 2.0, true), // est.
 
   material('Tiles074', 'Black and cream checker tiles', 'tile', ['roomFloor'], 2.1, 2.1, false),
@@ -68,37 +92,48 @@ export const MATERIALS: readonly TextureMaterial[] = [
   material('Tiles071', 'White hexagon mosaic', 'tile', ['roomFloor', ...WALLS, 'fixture'], 0.45, 0.45, true),
   material('Tiles138', 'Black slate tiles', 'tile', ['roomFloor', ...WALLS, 'stair'], 1.2, 1.2, true), // est.
   material('Tiles139', 'Limestone floor tiles', 'tile', ['roomFloor', ...WALLS, 'stair'], 2.0, 2.0, false),
+  material('Tiles027', 'Terracotta floor tiles', 'tile', ['roomFloor', 'stair'], 1.2, 1.2, true), // est. 6 x 20 cm tiles
 
   material('Carpet016', 'Beige carpet', 'carpet', ['roomFloor', 'stair'], 1.7, 1.7, true),
+  material('Fabric022', 'Navy cord carpet', 'carpet', ['roomFloor', 'stair'], 0.6, 0.6, false), // est. 128 ribs
 
-  material('PaintedPlaster017', 'White painted plaster', 'interiorWall', [...WALLS, 'roomCeiling'], 4.0, 2.0, false), // est.
-  material('PaintedPlaster004', 'Yellow painted plaster', 'interiorWall', [...WALLS, 'roomCeiling'], 2.0, 2.0, false), // est.
-  material('Plaster001', 'Off-white plaster', 'interiorWall', [...WALLS, 'roomCeiling'], 2.0, 2.0, false), // est.
+  material('PaintedPlaster017', 'White painted plaster', 'interiorWall', PLASTER, 4.0, 2.0, false), // est.
+  material('PaintedPlaster004', 'Yellow painted plaster', 'interiorWall', PLASTER, 2.0, 2.0, false), // est.
+  material('PaintedPlaster001', 'Red painted plaster', 'interiorWall', PLASTER, 2.0, 2.0, false), // est.
+  material('Paint004', 'Pale blue paint', 'interiorWall', PLASTER, 1.0, 1.0, true), // est.
+  material('Plaster001', 'Off-white plaster', 'interiorWall', [...PLASTER, 'chimney'], 2.0, 2.0, false), // est.
+  material('Wallpaper001A', 'Woodchip wallpaper', 'interiorWall', [...WALLS, 'roomCeiling'], 1.0, 1.0, false), // est.
 
-  material('Bricks105', 'Buff brick', 'facade', WALLS, 2.4, 1.2, true),
-  material('Bricks113A', 'Rough stone wall', 'facade', WALLS, 2.0, 2.0, true), // est.
+  material('Bricks105', 'Buff brick', 'facade', MASONRY, 2.4, 1.2, true),
+  material('Bricks059', 'Red brick', 'facade', MASONRY, 1.05, 1.05, true),
+  material('Bricks058', 'Charcoal brick', 'facade', MASONRY, 1.05, 1.05, true),
+  material('Bricks113A', 'Rough stone wall', 'facade', MASONRY, 2.0, 2.0, true), // est.
   material('WoodSiding009', 'Cream lap siding', 'facade', WALLS, 2.4, 1.2, true), // est.
-  material('Plaster002', 'White render', 'facade', WALLS, 2.0, 2.0, false), // est.
-  material('Bricks084', 'Sandstone rubble wall', 'facade', WALLS, 2.0, 1.0, true), // est.
-  material('Bricks060', 'White painted brick', 'facade', WALLS, 1.05, 1.05, true),
-  material('Bricks066', 'Grey stone blocks', 'facade', WALLS, 2.4, 2.4, true),
+  material('Plaster002', 'White render', 'facade', MASONRY, 2.0, 2.0, false), // est.
+  material('Bricks084', 'Sandstone rubble wall', 'facade', MASONRY, 2.0, 1.0, true), // est.
+  material('Bricks060', 'White painted brick', 'facade', MASONRY, 1.05, 1.05, true),
+  material('Bricks066', 'Grey stone blocks', 'facade', MASONRY, 2.4, 2.4, true),
 
-  material('Concrete049', 'Terrazzo concrete', 'stone', ['roomFloor', ...WALLS, 'stair'], 1.1, 1.1, true),
-  material('Marble012', 'Grey marble', 'stone', ['roomFloor', ...WALLS, 'stair', 'fixture'], 2.0, 2.0, false), // est.
-  material('Concrete048', 'Polished concrete', 'stone', ['roomFloor', ...WALLS, 'stair'], 2.0, 2.0, true), // est.
+  material('Concrete049', 'Terrazzo concrete', 'stone', SLAB, 1.1, 1.1, true),
+  material('Marble012', 'Grey marble', 'stone', SLAB, 2.0, 2.0, false), // est.
+  material('Marble016', 'Black marble', 'stone', SLAB, 2.0, 2.0, false), // est.
+  material('Travertine009', 'Beige travertine', 'stone', SLAB, 1.2, 1.2, true),
+  material('Granite002A', 'Grey granite', 'stone', SLAB, 1.0, 1.0, false), // est.
+  material('Concrete048', 'Polished concrete', 'stone', [...SLAB, 'roomCeiling'], 2.0, 2.0, true), // est.
 
   material('CorrugatedSteel009', 'Corrugated steel', 'metal', ['roof', ...WALLS], 3.2, 1.6, true), // est.
   material('CorrugatedSteel005', 'Galvanised corrugated steel', 'metal', ['roof', ...WALLS], 4.2, 4.2, true), // est. 76 mm pitch
-  material('Metal032', 'Grey aluminium', 'metal', ['openingFrame'], 1.0, 1.0, false), // est.
-  material('Metal009', 'Brushed stainless steel', 'metal', ['fixture', 'openingFrame'], 1.0, 1.0, false), // est.
-  material('Metal027', 'Black powder-coated steel', 'metal', ['openingFrame', 'fixture'], 1.0, 1.0, false), // est.
-  material('Metal046A', 'Anthracite metal', 'metal', ['openingFrame', 'fixture'], 1.0, 1.0, false), // est.
+  material('Metal032', 'Grey aluminium', 'metal', ['openingFrame', 'railing'], 1.0, 1.0, false), // est.
+  material('Metal009', 'Brushed stainless steel', 'metal', ['fixture', 'openingFrame', 'railing'], 1.0, 1.0, false), // est.
+  material('Metal027', 'Black powder-coated steel', 'metal', ['openingFrame', 'fixture', 'railing', 'column'], 1.0, 1.0, false), // est.
+  material('Metal046A', 'Anthracite metal', 'metal', ['openingFrame', 'fixture', 'railing', 'column'], 1.0, 1.0, false), // est.
 
-  material('Wood095', 'Light ash veneer', 'wood', OPENING, 1.6, 0.8, false), // est.
-  material('Wood049', 'Oak veneer', 'wood', OPENING, 0.8, 0.8, false),
-  material('Wood051', 'Espresso hardwood', 'wood', OPENING, 0.8, 0.8, false),
-  material('PaintedWood009C', 'Off-white painted wood', 'wood', OPENING, 1.0, 1.0, true), // est.
-  material('PaintedWood008A', 'Blue painted wood', 'wood', OPENING, 1.0, 1.0, true), // est.
+  material('Wood095', 'Light ash veneer', 'wood', [...JOINERY, 'roomCeiling'], 1.6, 0.8, false), // est.
+  material('Wood049', 'Oak veneer', 'wood', [...JOINERY, 'roomCeiling'], 0.8, 0.8, false),
+  material('Wood051', 'Espresso hardwood', 'wood', [...JOINERY, 'roomCeiling'], 0.8, 0.8, false),
+  material('Planks009', 'Pine board panelling', 'wood', [...WALLS, 'roomCeiling'], 1.5, 1.5, true), // est. 16 boards
+  material('PaintedWood009C', 'Off-white painted wood', 'wood', JOINERY, 1.0, 1.0, true), // est.
+  material('PaintedWood008A', 'Blue painted wood', 'wood', JOINERY, 1.0, 1.0, true), // est.
 
   material('Porcelain001', 'White gloss porcelain', 'ceramic', ['fixture', ...OPENING], 1.0, 1.0, false), // est.
 ];

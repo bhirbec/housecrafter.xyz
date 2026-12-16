@@ -32,7 +32,7 @@ function texture(url: string, srgb: boolean, tile: { u: number; v: number }): TH
 
 /** A material for `look`; surfaces must carry UVs in metres (`metreUVs`) for textures to tile at real scale. */
 export function surfaceMaterial(look: MaterialLook | undefined, fallback: string, extra: THREE.MeshStandardMaterialParameters = {}): THREE.MeshStandardMaterial {
-  if (look?.kind !== "texture") return new THREE.MeshStandardMaterial({ color: look?.color ?? fallback, roughness: 0.85, ...extra });
+  if (!look) return new THREE.MeshStandardMaterial({ color: fallback, roughness: 0.85, ...extra });
   const { maps, tileSizeMeters: tile } = look;
   return new THREE.MeshStandardMaterial({
     map: texture(maps.color, true, tile),

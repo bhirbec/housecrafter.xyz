@@ -53,6 +53,8 @@ export function createWalkSession(load: () => Promise<MountWalk>) {
     if (spot) options.spawn = { position: { x: spot.x, z: spot.z }, lookAt: spot.lookAt };
     walk = mount(container, house, options);
     if (spot?.doorId) walk.doors.find((d) => d.id === spot.doorId)?.setOpen(true);
+    // Development builds only: lets a browser check steer the walk without pointer lock, which automation cannot take.
+    if (import.meta.env.DEV && typeof window !== "undefined") (window as unknown as { housecrafterWalk?: WalkMount }).housecrafterWalk = walk;
     return true;
   }
 

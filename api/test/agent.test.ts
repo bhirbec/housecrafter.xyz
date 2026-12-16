@@ -49,6 +49,20 @@ describe("POST /api/agent", () => {
     await app.close();
   });
 
+  it("says whether the agent can run, to a signed-in account only", async () => {
+    const fake = fakeOpenAI(200, toolReply);
+    const status = async (env: NodeJS.ProcessEnv, headers: Record<string, string> = auth) => {
+      const { app } = await setup(env, fake);
+      const res = await app.inject({ method: "GET", url: "/api/agent/status", headers });
+      await app.close();
+      return [res.statusCode, res.json()];
+    };
+    expect(await status({ OPENAI_API_KEY: KEY })).toEqual([200, { available: true }]);
+    expect(await status({})).toEqual([200, { available: false }]);
+    expect((await status({ OPENAI_API_KEY: KEY }, {}))[0]).toBe(401);
+    expect(fake.calls).toHaveLength(0);
+  });
+
   it("answers 503 when no key is configured", async () => {
     const { app, post } = await setup({}, fakeOpenAI(200, toolReply));
     const res = await post();
@@ -73,7 +87,7 @@ describe("POST /api/agent", () => {
     expect((init.headers as Record<string, string>).authorization).toBe(`Bearer ${KEY}`);
     const sent = JSON.parse(String(init.body));
     expect(sent.model).toBe(DEFAULT_OPENAI_MODEL);
-    expect(sent.tools).toHaveLength(26);
+    expect(sent.tools).toHaveLength(36);
     expect(sent.tools.map((t: { function: { name: string } }) => t.function.name)).toContain("add_wall");
     expect(sent.messages[0].role).toBe("system");
     expect(sent.messages[0].content).toContain("Ground floor");

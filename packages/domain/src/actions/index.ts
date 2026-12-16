@@ -1,5 +1,16 @@
 import type { Action, ActionContext } from './common.ts';
-import { applyMaterial, getHouse, listObjects, validateHouseAction } from './materials-queries.ts';
+import {
+  addChimney,
+  addColumn,
+  addRailing,
+  deleteChimney,
+  deleteColumn,
+  deleteRailing,
+  updateChimney,
+  updateColumn,
+  updateRailing,
+} from './elements.ts';
+import { applyMaterial, getHouse, listMaterials, listObjects, validateHouseAction } from './materials-queries.ts';
 import { addDoor, addWindow, deleteOpening, updateOpening } from './openings.ts';
 import {
   addFixture,
@@ -40,6 +51,16 @@ const DEFINITIONS = [
   addFixture,
   updateFixture,
   deleteFixture,
+  addColumn,
+  updateColumn,
+  deleteColumn,
+  addRailing,
+  updateRailing,
+  deleteRailing,
+  addChimney,
+  updateChimney,
+  deleteChimney,
+  listMaterials,
   applyMaterial,
   getHouse,
   listObjects,

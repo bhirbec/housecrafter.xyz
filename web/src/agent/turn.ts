@@ -2,18 +2,18 @@ import { runTurn, type AgentMessage, type AgentReply, type AgentRequest, type To
 import type { ActionResult, History, House, Id } from "@housecrafter/domain";
 import type { HouseStore } from "../house/useHouseStore";
 
-export type AgentStore = Pick<HouseStore, "house" | "apply">;
+export type AgentStore = Pick<HouseStore, "house" | "apply" | "turn">;
 
 /** One line of the Agent tab. */
 export interface Entry {
-  kind: "user" | "agent" | "action" | "refused" | "error";
+  kind: "user" | "agent" | "action" | "refused" | "error" | "check" | "undone";
   text: string;
 }
 
 /**
  * The `History` `runTurn` drives, forwarding every edit to the store's `apply`: the agent's edits get
- * the same starting materials, save and undo as the Objects tab's, one undo step per edit, because
- * the store groups each edit itself and History groups do not nest.
+ * the same starting materials and save as the Objects tab's. The turn's one undo step is the store's
+ * (`store.turn`), so the group calls here have nothing to do.
  */
 function storeHistory(store: AgentStore): History {
   let state: House = store.house;
@@ -44,25 +44,40 @@ export interface AgentTurnOptions {
 }
 
 export function runAgentTurn({ store, messages, prompt, send, selection, onProgress }: AgentTurnOptions): Promise<TurnResult> {
-  return runTurn({
-    history: storeHistory(store),
-    messages,
-    prompt,
-    selection,
-    send: (request) => {
-      onProgress?.([...request.messages]);
-      return send(request);
-    },
-  });
+  return store.turn(() =>
+    runTurn({
+      history: storeHistory(store),
+      messages,
+      prompt,
+      selection,
+      send: (request) => {
+        onProgress?.([...request.messages]);
+        return send(request);
+      },
+    }),
+  );
 }
+
+/** Messages the loop writes to the model on the person's behalf; the tab shows them as its own notes. */
+const CHECK = "[Housecrafter check] ";
 
 /** The tab's lines for a stretch of conversation: prompts, applied edits, refusals and the agent's answers. */
 export function entries(messages: AgentMessage[]): Entry[] {
   return messages.flatMap((m): Entry[] => {
+    if (m.role === "user" && m.content.startsWith(CHECK)) return [{ kind: "check", text: "Checked the house and sent the agent back to what was left." }];
     if (m.role === "user") return [{ kind: "user", text: m.content }];
     if (m.role === "assistant") return m.content.trim() ? [{ kind: "agent", text: m.content.trim() }] : [];
     const result = JSON.parse(m.content) as ToolResult;
     if (!result.ok) return [{ kind: "refused", text: `${m.name} refused: ${result.error.code} ${result.error.message}` }];
     return result.changes.map((c) => ({ kind: "action", text: c.text }));
   });
+}
+
+/** What a finished turn did not do, said by the editor and not by the model: refused edits and gaps it left. */
+export function shortfall(turn: Pick<TurnResult, "unresolved" | "gaps" | "notices">): Entry[] {
+  const out: Entry[] = [];
+  if (turn.unresolved.length) out.push({ kind: "undone", text: `Not done — the house refused: ${turn.unresolved.join("; ")}.` });
+  if (turn.gaps.length) out.push({ kind: "undone", text: `Left to fix: ${turn.gaps.join("; ")}.` });
+  if (turn.notices.length) out.push({ kind: "check", text: `Now in Checks: ${turn.notices.join("; ")}.` });
+  return out;
 }

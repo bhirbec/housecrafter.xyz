@@ -10,12 +10,14 @@ export function runAction(actions: ActionRegistry, state: House, name: string, i
 
 /**
  * Undo/redo over immutable house states. Every action that changes the house is one undo step,
- * except inside a group (one agent turn), which undoes as a single step.
+ * except inside a group (one agent turn), which undoes as a single step. Groups nest: an edit that
+ * groups its own follow-up actions inside a turn still belongs to the turn's step.
  */
 export class History {
   private past: House[] = [];
   private future: House[] = [];
   private groupStart: House | null = null;
+  private depth = 0;
 
   constructor(
     private readonly actions: ActionRegistry,
@@ -45,13 +47,21 @@ export class History {
   }
 
   beginGroup(): void {
-    this.endGroup();
-    this.groupStart = this.current;
+    if (this.depth++ === 0) this.groupStart = this.current;
   }
 
   endGroup(): void {
+    if (this.depth === 0 || --this.depth > 0) return;
     if (this.groupStart !== null && this.groupStart !== this.current) this.past.push(this.groupStart);
     this.groupStart = null;
+  }
+
+  /** Undo and redo act on whole steps: a group still open is closed first. */
+  private closeGroups(): void {
+    if (this.depth > 0) {
+      this.depth = 1;
+      this.endGroup();
+    }
   }
 
   /** Runs `fn` as one undo step, even when it throws. */
@@ -65,7 +75,7 @@ export class History {
   }
 
   undo(): boolean {
-    this.endGroup();
+    this.closeGroups();
     const previous = this.past.pop();
     if (!previous) return false;
     this.future.push(this.current);
@@ -74,7 +84,7 @@ export class History {
   }
 
   redo(): boolean {
-    this.endGroup();
+    this.closeGroups();
     const next = this.future.pop();
     if (!next) return false;
     this.past.push(this.current);

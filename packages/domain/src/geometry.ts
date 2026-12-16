@@ -147,3 +147,18 @@ export function loopPolygon(walls: Pick<Wall, 'start' | 'end'>[]): Point2[] | nu
   if (used.size !== walls.length) return null;
   return polygonArea(poly) > EPS ? poly : null;
 }
+
+/** True when two convex outlines share area; touching edges do not count. */
+export function convexOverlap(a: Point2[], b: Point2[]): boolean {
+  for (const poly of [a, b]) {
+    for (let i = 0; i < poly.length; i++) {
+      const edge = sub(poly[(i + 1) % poly.length]!, poly[i]!);
+      const axis = { x: -edge.z, z: edge.x };
+      const span = (pts: Point2[]) => pts.map((p) => dot(p, axis));
+      const [pa, pb] = [span(a), span(b)];
+      const slack = 1e-4 * Math.hypot(axis.x, axis.z);
+      if (Math.max(...pa) <= Math.min(...pb) + slack || Math.max(...pb) <= Math.min(...pa) + slack) return false;
+    }
+  }
+  return true;
+}

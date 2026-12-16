@@ -32,6 +32,9 @@ export function twoRooms(extra: Partial<House> = {}): House {
     roofs: [],
     stairs: [],
     fixtures: [],
+    columns: [],
+    railings: [],
+    chimneys: [],
     ...extra,
   } as House;
 }

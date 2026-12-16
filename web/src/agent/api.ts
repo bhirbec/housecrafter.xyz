@@ -6,6 +6,30 @@ export const AGENT_URL = "/api/agent";
 export const STOPPED = "Stopped.";
 export const SIGNED_OUT = "You are signed out. Sign in again to use the agent.";
 export const UNREACHABLE = "The API is unreachable. Locally, run it next to the web app (see web/README.md).";
+export const STATUS_URL = "/api/agent/status";
+
+/** Whether the Agent tab can work, and when not, which of the three reasons it is. */
+export type AgentStatus = "checking" | "ready" | "signed-out" | "unreachable" | "unconfigured";
+
+/** Asks the API whether the agent can run for this session. */
+export async function agentStatus(getToken: () => Promise<string | null>, fetchImpl: typeof fetch = fetch): Promise<Exclude<AgentStatus, "checking">> {
+  let token: string | null = null;
+  try {
+    token = await getToken();
+  } catch {
+    // Clerk could not refresh the session: the same to the person as being signed out.
+  }
+  if (!token) return "signed-out";
+  try {
+    const res = await fetchImpl(STATUS_URL, { headers: { authorization: `Bearer ${token}` } });
+    if (res.status === 401) return "signed-out";
+    const body = res.ok ? ((await res.json().catch(() => null)) as { available?: boolean } | null) : null;
+    if (!body) return "unreachable";
+    return body.available ? "ready" : "unconfigured";
+  } catch {
+    return "unreachable";
+  }
+}
 
 export interface SendOptions {
   /** Clerk's `getToken()`: the session token, or null when signed out. */

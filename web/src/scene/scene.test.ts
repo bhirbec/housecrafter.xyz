@@ -2,7 +2,9 @@ import { describe, expect, it } from "vitest";
 import * as THREE from "three";
 import { MAX_DISTANCE, VIEW_DIRECTIONS, frameBox } from "./controls";
 import { createGrid } from "./grid";
-import { wallTrims } from "./buildHouse";
+import type { House } from "@housecrafter/domain";
+import type { MaterialCatalogue } from "../house/materials";
+import { buildHouse, wallTrims } from "./buildHouse";
 import { twoRooms } from "../walk/testHouse";
 
 describe("frameBox", () => {
@@ -65,5 +67,77 @@ describe("wallTrims", () => {
     const t = wallTrims([...house.walls, stem]).get("stem")!;
     expect(t.start).toEqual([0.1, 0.1].map((v) => expect.closeTo(v)));
     expect(t.end).toEqual([0, 0]);
+  });
+});
+
+describe("buildHouse", () => {
+  // No look: flat materials, so nothing here loads an image.
+  const catalogue = { materials: [], registry: new Map(), look: () => undefined, fallback: () => "none" } as unknown as MaterialCatalogue;
+  const house: House = twoRooms({
+    openings: [
+      { id: "door_1", kind: "door", wallId: "wall_1", offset: 1, width: 0.9, height: 2.1, hinge: "left", swing: "in", materials: {} },
+      { id: "window_1", kind: "window", wallId: "wall_2", offset: 1.4, width: 1.2, height: 1.2, sill: 0.9, materials: {} },
+    ],
+    roofs: [{ id: "roof_1", levelId: "level_1", shape: "hip", pitch: 30, overhang: 0.3 }],
+  });
+  const meshes = (root: THREE.Object3D, id: string, slot?: string) => {
+    const out: THREE.Mesh[] = [];
+    root.updateMatrixWorld(true);
+    root.traverse((o) => {
+      if (o instanceof THREE.Mesh && o.userData.objectId === id && (!slot || o.userData.slot === slot)) out.push(o);
+    });
+    return out;
+  };
+  /** Boxes of a wall's leaves in the wall's own frame: x along it, z across it. */
+  const localBoxes = (list: THREE.Mesh[]) => list.map((m) => new THREE.Box3().setFromBufferAttribute(m.geometry.getAttribute("position") as THREE.BufferAttribute));
+  const scene = buildHouse(house, catalogue);
+
+  it("cuts a door through both leaves of its wall, floor to head, and keeps the lintel", () => {
+    for (const slot of ["wallLeft", "wallRight"]) {
+      const boxes = localBoxes(meshes(scene, "wall_1", slot));
+      // Nothing of the wall is left in the doorway.
+      const inHole = boxes.filter((b) => b.max.x > 1 + 1e-6 && b.min.x < 1.9 - 1e-6 && b.min.y < 2.1 - 1e-6);
+      expect(inHole, slot).toEqual([]);
+      expect(boxes.some((b) => Math.abs(b.min.x - 1) < 1e-6 && Math.abs(b.max.x - 1.9) < 1e-6 && Math.abs(b.min.y - 2.1) < 1e-6), `${slot} lintel`).toBe(true);
+      // Each leaf is half the wall: the left one from the left face to the middle, the right one from there on.
+      expect(boxes.every((b) => (slot === "wallLeft" ? b.min.z >= -0.1 - 1e-6 && b.max.z <= 1e-6 : b.min.z >= -1e-6 && b.max.z <= 0.1 + 1e-6))).toBe(true);
+    }
+  });
+
+  it("closes the hole with reveals: each leaf has a cut face on both jambs", () => {
+    for (const slot of ["wallLeft", "wallRight"]) {
+      const jambs = new Set<number>();
+      for (const m of meshes(scene, "wall_1", slot)) {
+        const pos = m.geometry.getAttribute("position");
+        const nrm = m.geometry.getAttribute("normal");
+        for (let i = 0; i < pos.count; i++) if (Math.abs(nrm.getX(i)) > 0.99 && pos.getY(i) < 2.1) jambs.add(+pos.getX(i).toFixed(3));
+      }
+      expect(jambs.has(1), slot).toBe(true);
+      expect(jambs.has(1.9), slot).toBe(true);
+    }
+  });
+
+  it("keeps wall below a window's sill and above its head, and nothing in between", () => {
+    const boxes = localBoxes(meshes(scene, "wall_2", "wallLeft"));
+    const over = boxes.filter((b) => b.max.x > 1.4 + 1e-6 && b.min.x < 2.6 - 1e-6);
+    expect(over.map((b) => [+b.min.y.toFixed(2), +b.max.y.toFixed(2)]).sort()).toEqual([[0, 0.9], [2.1, 2.7]]);
+  });
+
+  it("draws the door ajar so the opening shows, and tags each surface with its slot", () => {
+    const leaf = meshes(scene, "door_1", "doorLeaf")[0]!;
+    const reach = new THREE.Box3().setFromObject(leaf);
+    // wall_1 lies on z = 0: a leaf swung 75° reaches most of its 0.8 m width out of the wall.
+    expect(Math.max(Math.abs(reach.min.z), Math.abs(reach.max.z))).toBeGreaterThan(0.7);
+    expect(meshes(scene, "door_1", "openingFrame")).toHaveLength(3);
+    expect(meshes(scene, "window_1", "openingFrame").length).toBeGreaterThanOrEqual(4);
+    expect(meshes(scene, "room_1").map((m) => m.userData.slot).sort()).toEqual(["roomCeiling", "roomFloor"]);
+    expect(meshes(scene, "roof_1", "roof")).toHaveLength(1);
+  });
+
+  it("leaves the roof and the ceilings out of the plan view", () => {
+    const plan = buildHouse(house, catalogue, { plan: true });
+    expect(meshes(plan, "roof_1")).toEqual([]);
+    expect(meshes(plan, "room_1").map((m) => m.userData.slot)).toEqual(["roomFloor"]);
+    expect(meshes(plan, "wall_1").length).toBe(meshes(scene, "wall_1").length);
   });
 });

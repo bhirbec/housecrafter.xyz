@@ -1,10 +1,10 @@
 import { History, createActions, createHouse } from "@housecrafter/domain";
 import type { AgentMessage } from "@housecrafter/agent";
 import { describe, expect, it, vi } from "vitest";
-import { AGENT_URL, SIGNED_OUT, STOPPED, UNREACHABLE, createSend } from "./api";
+import { AGENT_URL, SIGNED_OUT, STATUS_URL, STOPPED, UNREACHABLE, agentStatus, createSend } from "./api";
 import { entries, runAgentTurn, type AgentStore } from "./turn";
 
-/** The store's shape over a real History: one undo step per `apply`, as `useHouseStore` does. */
+/** The store's shape over a real History: each `apply` groups its own edits and `turn` wraps them in one step, as `useHouseStore` does. */
 function fakeStore() {
   const history = new History(createActions(), createHouse());
   const store: AgentStore & { history: History } = {
@@ -13,6 +13,14 @@ function fakeStore() {
       return history.state;
     },
     apply: vi.fn((name: string, input: unknown) => history.group(() => history.apply(name, input))),
+    async turn(fn) {
+      history.beginGroup();
+      try {
+        return await fn();
+      } finally {
+        history.endGroup();
+      }
+    },
   };
   return store;
 }
@@ -95,3 +103,26 @@ describe("agent turn", () => {
     expect(store.house.walls).toHaveLength(1);
   });
 });
+
+describe("agent status", () => {
+  const token = async () => "session-token";
+
+  it("tells signed out, unreachable and not configured apart from ready", async () => {
+    const never = vi.fn(async () => json(200, { available: true }));
+    expect(await agentStatus(async () => null, never)).toBe("signed-out");
+    expect(never).not.toHaveBeenCalled();
+    expect(await agentStatus(token, async () => json(401, { error: { code: "unauthorized" } }))).toBe("signed-out");
+    expect(await agentStatus(token, async () => new Response("", { status: 502 }))).toBe("unreachable");
+    const down = async () => {
+      throw new TypeError("Failed to fetch");
+    };
+    expect(await agentStatus(token, down)).toBe("unreachable");
+    expect(await agentStatus(token, async () => json(200, { available: false }))).toBe("unconfigured");
+
+    const ok = vi.fn(async (_url: RequestInfo | URL, _init?: RequestInit) => json(200, { available: true }));
+    expect(await agentStatus(token, ok)).toBe("ready");
+    expect(ok.mock.calls[0]![0]).toBe(STATUS_URL);
+    expect(new Headers(ok.mock.calls[0]![1]!.headers).get("authorization")).toBe("Bearer session-token");
+  });
+});
+

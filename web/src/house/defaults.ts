@@ -1,5 +1,5 @@
 import { roomPolygon, type House, type Point2, type SurfaceSlot, type Wall } from "@housecrafter/domain";
-import { defaultMaterial, type MaterialCatalogue } from "./materials";
+import { startingMaterial, type MaterialCatalogue } from "./materials";
 
 export interface MaterialInput {
   target: string;
@@ -35,13 +35,14 @@ function facesRoom(house: House, wall: Wall, side: "left" | "right"): boolean {
 /**
  * The `apply_material` inputs that give surfaces created between `before` and `after` their starting
  * material: plaster on wall sides facing a room, brick outdoors, wood floors, doors and frames, roof
- * tiles. A new room also turns its walls' inner sides that still carry the façade default to plaster.
+ * tiles, and each new fixture, column, railing or chimney its own. A new room also turns its walls'
+ * inner sides that still carry the façade default to plaster.
  */
 export function defaultMaterials(before: House, after: House, catalogue: MaterialCatalogue): MaterialInput[] {
   const out: MaterialInput[] = [];
-  const add = (target: string, slot: SurfaceSlot, current: string | undefined, surface: SurfaceSlot | "facade" = slot) => {
-    const id = defaultMaterial(catalogue, surface);
-    if (id && current === undefined) out.push({ target, slot, materialId: id });
+  const add = (target: string, slot: SurfaceSlot, current: string | undefined, surface: SurfaceSlot | "facade" = slot, kind?: string) => {
+    const id = startingMaterial(surface, kind);
+    if (catalogue.registry.get(id)?.allowedSlots.includes(slot) && current === undefined) out.push({ target, slot, materialId: id });
   };
   const fresh = <T extends { id: string }>(list: T[], old: T[]) => {
     const seen = new Set(old.map((o) => o.id));
@@ -50,8 +51,8 @@ export function defaultMaterials(before: House, after: House, catalogue: Materia
 
   const newRooms = fresh(after.rooms, before.rooms);
   const roomWalls = new Set(newRooms.flatMap((r) => r.wallIds));
-  const facade = defaultMaterial(catalogue, "facade");
-  const plaster = defaultMaterial(catalogue, "wallLeft");
+  const facade = startingMaterial("facade");
+  const plaster = startingMaterial("wallLeft");
   const newWalls = new Set(fresh(after.walls, before.walls).map((w) => w.id));
 
   for (const wall of after.walls) {
@@ -60,7 +61,7 @@ export function defaultMaterials(before: House, after: House, catalogue: Materia
       const slot: SurfaceSlot = side === "left" ? "wallLeft" : "wallRight";
       const current = wall.materials[side];
       const indoor = facesRoom(after, wall, side);
-      if (indoor && current === facade && plaster && roomWalls.has(wall.id)) out.push({ target: wall.id, slot, materialId: plaster });
+      if (indoor && current === facade && roomWalls.has(wall.id)) out.push({ target: wall.id, slot, materialId: plaster });
       else add(wall.id, slot, current, indoor ? slot : "facade");
     }
   }
@@ -70,6 +71,10 @@ export function defaultMaterials(before: House, after: House, catalogue: Materia
   }
   for (const roof of fresh(after.roofs, before.roofs)) add(roof.id, "roof", roof.material);
   for (const stair of fresh(after.stairs, before.stairs)) add(stair.id, "stair", stair.material);
+  for (const f of fresh(after.fixtures, before.fixtures)) add(f.id, "fixture", f.material, "fixture", f.kind);
+  for (const c of fresh(after.columns, before.columns)) add(c.id, "column", c.material);
+  for (const r of fresh(after.railings, before.railings)) add(r.id, "railing", r.material, "railing", r.kind);
+  for (const c of fresh(after.chimneys, before.chimneys)) add(c.id, "chimney", c.material);
   for (const o of fresh(after.openings, before.openings)) {
     add(o.id, "openingFrame", o.materials.frame);
     if (o.kind === "door") add(o.id, "doorLeaf", o.materials.leaf);

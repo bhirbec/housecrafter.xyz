@@ -1,15 +1,25 @@
 export { mountWalk, type WalkDoor, type WalkHandle, type WalkOptions } from './mount.ts';
-export { DEFAULT_MATERIALS } from './materials.ts';
 export {
+  ceilingLayouts,
+  chimneyLayouts,
+  columnLayouts,
   doorLayouts,
+  fixtureLayouts,
   floorLayouts,
+  railingLayouts,
   startPoint,
   uniqueWalls,
+  wallLeaves,
   wallPieces,
   windowLayouts,
+  type BoxCollider,
+  type CeilingLayout,
   type DoorLayout,
   type FloorLayout,
+  type Placement,
+  type SolidPlacement,
   type Vec3,
+  type WallLeaf,
   type WallPiece,
   type WindowLayout,
 } from './layout.ts';
