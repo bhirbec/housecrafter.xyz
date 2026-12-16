@@ -5,6 +5,25 @@ import { defineConfig, type Plugin } from "vite";
 import react from "@vitejs/plugin-react";
 
 const TEXTURES = fileURLToPath(new URL("../packages/textures/assets", import.meta.url));
+const WALK = fileURLToPath(new URL("../packages/walk/", import.meta.url));
+const WEB = fileURLToPath(new URL("./", import.meta.url));
+const MARBLE3 = fileURLToPath(new URL("./node_modules/marble3/", import.meta.url));
+
+/**
+ * packages/walk has no node_modules of its own: its bare imports resolve from web/, except
+ * `three`, which is marble3's own copy (0.163, the one both were built on) so they share one.
+ */
+function walkDependencies(): Plugin {
+  return {
+    name: "housecrafter-walk-dependencies",
+    enforce: "pre",
+    resolveId(source, importer, options) {
+      if (!importer?.startsWith(WALK) || /^[./\\\0]/.test(source)) return null;
+      const from = source === "three" || source.startsWith("three/") ? MARBLE3 : WEB;
+      return this.resolve(source, from + "index.js", { ...options, skipSelf: true });
+    },
+  };
+}
 
 /** Serves `packages/textures/assets` at `/textures` in dev and copies it into the build output. */
 function textureAssets(): Plugin {
@@ -35,7 +54,7 @@ function textureAssets(): Plugin {
 
 export default defineConfig({
   base: "/",
-  plugins: [react(), textureAssets()],
+  plugins: [react(), textureAssets(), walkDependencies()],
   // packages/agent has no node_modules of its own: its domain import resolves to web's copy.
   resolve: { dedupe: ["@housecrafter/domain"] },
   // The agent calls the API at /api; locally that is api/ on its default port (api/README.md).
