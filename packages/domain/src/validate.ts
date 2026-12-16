@@ -7,7 +7,7 @@ import {
   segmentDistance,
   wallLength,
 } from './geometry.ts';
-import { LIMITS, allObjects, levelsByElevation, topLevel } from './house.ts';
+import { LIMITS, allObjects, levelsByElevation, roofLevel } from './house.ts';
 import type { ErrorCode, House, Id, Point2, Room, Wall } from './types.ts';
 
 export interface Issue {
@@ -155,11 +155,16 @@ export function validateHouse(house: House): Issue[] {
   }
 
   // Roofs
-  const top = house.levels.length ? topLevel(house) : undefined;
+  const seat = roofLevel(house);
   const roofLevels = new Set<Id>();
   for (const r of house.roofs) {
     if (!levels.has(r.levelId)) add('not_found', `Roof ${r.id} is on unknown level ${r.levelId}`, [r.id], 'levelId');
-    else if (r.levelId !== top?.id) add('conflict', `Roof ${r.id} must sit on the top level ${top?.id}`, [r.id], 'levelId');
+    else if (!seat) add('conflict', `Roof ${r.id} has no walls to sit on; the house has no walls`, [r.id], 'levelId');
+    else if (!house.walls.some((w) => w.levelId === r.levelId)) {
+      add('conflict', `Roof ${r.id} sits on ${r.levelId}, which has no walls; it belongs on ${seat.id}`, [r.id], 'levelId');
+    } else if (r.levelId !== seat.id) {
+      add('conflict', `Roof ${r.id} sits on ${r.levelId} but ${seat.id} above it has walls; remove the roof before building above it`, [r.id], 'levelId');
+    }
     if (roofLevels.has(r.levelId)) add('conflict', `Level ${r.levelId} has more than one roof`, [r.id], 'levelId');
     roofLevels.add(r.levelId);
     if (r.shape === 'flat' && Math.abs(r.pitch) > EPS) add('out_of_range', 'A flat roof has pitch 0', [r.id], 'pitch');

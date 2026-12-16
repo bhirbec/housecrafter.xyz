@@ -25,6 +25,7 @@ Each action is `{ name, description, input_schema, run(state, input) }`; `input_
 
 - `add_room` takes `wallIds` or `rect`. A rectangle reuses walls already on its sides, splitting a longer collinear wall where it sticks out, so a wall between two rooms is one object.
 - `update_wall` drags walls joined at a moved end along with it, so rooms stay closed.
+- A roof sits on the highest level that has at least one wall (`roofLevel`), never on an empty level above it. `set_roof` and `update_roof` put it there and are refused with `conflict` while the house has no walls; `validateHouse` reports a roof on a level without walls or below a level with walls, so walls go up above a roof only once it is removed.
 - `apply_material(target, slot, materialId)` checks the material against the catalogue passed to `createActions`; `materialId: null` clears a slot. `SurfaceSlot` adds `stair` and `fixture` to the PRD's list.
 
 `History` gives undo/redo over the immutable states; `history.group(fn)` (or `beginGroup`/`endGroup`) makes one agent turn a single undo step. `serialize`/`deserialize` give the save format; `deserialize` refuses another `schemaVersion` or an invalid house.

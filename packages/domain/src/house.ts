@@ -63,3 +63,9 @@ export function levelsByElevation(house: House): Level[] {
 export function topLevel(house: House): Level {
   return levelsByElevation(house).at(-1)!;
 }
+
+/** The level a roof sits on: the highest one holding at least one wall, or undefined with no walls. */
+export function roofLevel(house: House): Level | undefined {
+  const walled = new Set(house.walls.map((w) => w.levelId));
+  return levelsByElevation(house).filter((l) => walled.has(l.id)).at(-1);
+}

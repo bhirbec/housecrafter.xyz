@@ -1,5 +1,5 @@
 export * from './types.ts';
-export { LIMITS, createHouse, nextId, levelsByElevation, topLevel } from './house.ts';
+export { LIMITS, createHouse, nextId, levelsByElevation, roofLevel, topLevel } from './house.ts';
 export { SURFACE_SLOTS, checkMaterial, createMaterialRegistry } from './materials.ts';
 export type { MaterialInfo, MaterialRegistry, SurfaceSlot } from './materials.ts';
 export { checkInput } from './schema.ts';

@@ -83,7 +83,7 @@ export type Opening = Door | Window;
 
 export interface Roof {
   id: Id;
-  /** Always the top level: the roof sits on its walls. */
+  /** Always the highest level with walls (`roofLevel`): the roof sits on its walls. */
   levelId: Id;
   shape: 'flat' | 'gable';
   pitch: number;

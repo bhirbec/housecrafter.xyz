@@ -34,6 +34,7 @@ function textureAssets(): Plugin {
 }
 
 export default defineConfig({
+  base: "/",
   plugins: [react(), textureAssets()],
   server: { port: 5173 },
 });
