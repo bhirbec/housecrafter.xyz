@@ -17,6 +17,7 @@
     "@housecrafter/textures": "file:../packages/textures",
     "@housecrafter/walk": "file:../packages/walk",
     "marble3": "^0.5.0",
+    "mermaid": "^11.17.2",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
     "react-router-dom": "^7.18.7",

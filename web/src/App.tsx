@@ -7,6 +7,13 @@ import { Landing } from "./pages/Landing";
 import { Privacy, Terms } from "./pages/Legal";
 
 const Workspace = lazy(() => import("./pages/Workspace").then((m) => ({ default: m.Workspace })));
+const BlogRoutes = lazy(() => import("./blog/Blog").then((m) => ({ default: m.BlogRoutes })));
+
+const blog = (
+  <Suspense fallback={null}>
+    <BlogRoutes />
+  </Suspense>
+);
 
 export function App() {
   if (clerkPublishableKey === null) {
@@ -17,6 +24,7 @@ export function App() {
           <Route path="/credits" element={<Credits />} />
           <Route path="/privacy" element={<Privacy />} />
           <Route path="/terms" element={<Terms />} />
+          <Route path="/blog/*" element={blog} />
           <Route path="/app" element={<NotConfigured />} />
           <Route path="/sign-in/*" element={<NotConfigured />} />
           <Route path="/sign-up/*" element={<NotConfigured />} />
@@ -55,6 +63,7 @@ function ClerkApp({ publishableKey }: { publishableKey: string }) {
           <Route path="/credits" element={<Credits />} />
           <Route path="/privacy" element={<Privacy />} />
           <Route path="/terms" element={<Terms />} />
+          <Route path="/blog/*" element={blog} />
           <Route
             path="/app"
             element={
@@ -82,6 +91,7 @@ function Shell({ auth, children }: { auth: ReactNode; children: ReactNode }) {
         <nav className="nav">
           <NavLink to="/" end>Home</NavLink>
           <NavLink to="/app">App</NavLink>
+          <NavLink to="/blog">Blog</NavLink>
           <NavLink to="/credits">Credits</NavLink>
         </nav>
         <div className="header-auth">{auth}</div>
@@ -91,6 +101,7 @@ function Shell({ auth, children }: { auth: ReactNode; children: ReactNode }) {
         <nav className="footer-nav" aria-label="Footer">
           <Link to="/">Home</Link>
           <Link to="/app">App</Link>
+          <Link to="/blog">Blog</Link>
           <Link to="/credits">Credits</Link>
           <Link to="/privacy">Privacy</Link>
           <Link to="/terms">Terms</Link>
