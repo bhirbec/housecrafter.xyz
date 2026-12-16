@@ -19,7 +19,11 @@ export function AgentPanel({ store, selectedId, onSelect }: Props) {
   const [running, setRunning] = useState<AbortController | null>(null);
   const end = useRef<HTMLLIElement>(null);
 
-  useEffect(() => end.current?.scrollIntoView({ block: "end" }), [log]);
+  // Block body: scrollIntoView can return a Promise in current browsers, and
+  // React would call a returned value as the effect's cleanup.
+  useEffect(() => {
+    end.current?.scrollIntoView({ block: "end" });
+  }, [log]);
   useEffect(() => () => running?.abort(), [running]);
 
   async function send(e: FormEvent) {
