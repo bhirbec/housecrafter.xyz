@@ -1,0 +1,31 @@
+{
+  "name": "@housecrafter/walk",
+  "version": "0.1.0",
+  "description": "First-person walk mode of a Housecrafter house on Marble3: wall and door colliders, E toggles doors, manifest textures.",
+  "type": "module",
+  "private": true,
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "dev": "vite demo",
+    "build:demo": "vite build demo",
+    "test": "vitest run test",
+    "smoke": "node smoke/demo-smoke.mjs",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@housecrafter/domain": "file:../domain",
+    "@housecrafter/textures": "file:../textures",
+    "marble3": "^0.5.0",
+    "three": "^0.163.0"
+  },
+  "devDependencies": {
+    "@types/node": "^24.0.0",
+    "@types/three": "^0.163.0",
+    "playwright": "^1.50.0",
+    "typescript": "^7.0.2",
+    "vite": "^8.4.4",
+    "vitest": "^5.1.2"
+  }
+}
