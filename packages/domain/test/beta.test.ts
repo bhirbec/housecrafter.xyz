@@ -132,7 +132,8 @@ describe('placing without a position', () => {
       const half = Math.max(f.size.width, f.size.depth) / 2;
       expect(f.position.z - half > 0.9 || f.position.x + half < 0.95 || f.position.x - half > 2.05, `${f.kind} off the doorway`).toBe(true);
     }
-    expect(h.fixtures[0]).toMatchObject({ kind: 'wc', rotation: 270 });
+    // First free stretch: beside the door on the z = 0 wall, its front turned into the room (+z).
+    expect(h.fixtures[0]).toMatchObject({ kind: 'wc', rotation: 0, position: { x: 0.5, z: 0.47 } });
     const small = ok(createHouse(), 'add_room', { name: 'Cupboard', rect: { x: 0, z: 0, width: 1.2, depth: 1.2 } });
     expect(refused(small, 'add_fixture', { roomId: 'room_1', kind: 'bathtub' }).message).toMatch(/no free stretch of wall for a bathtub/);
   });
