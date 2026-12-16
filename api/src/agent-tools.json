@@ -1,0 +1,1046 @@
+[
+  {
+    "type": "function",
+    "function": {
+      "name": "add_level",
+      "description": "Add a level (storey). By default it goes on top of the highest level.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "description": "Display name, e.g. \"First floor\"."
+          },
+          "elevation": {
+            "type": "number",
+            "description": "Floor height above ground, m."
+          },
+          "height": {
+            "type": "number",
+            "description": "Floor-to-floor height, m.",
+            "minimum": 2,
+            "maximum": 6
+          }
+        },
+        "required": [],
+        "additionalProperties": false
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "update_level",
+      "description": "Rename a level or change its elevation or height.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "Level id."
+          },
+          "name": {
+            "type": "string",
+            "description": "Display name, e.g. \"First floor\"."
+          },
+          "elevation": {
+            "type": "number",
+            "description": "Floor height above ground, m."
+          },
+          "height": {
+            "type": "number",
+            "description": "Floor-to-floor height, m.",
+            "minimum": 2,
+            "maximum": 6
+          }
+        },
+        "required": [
+          "id"
+        ],
+        "additionalProperties": false
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "delete_level",
+      "description": "Delete an empty level. Refused for the last level or one that still holds walls, rooms, a roof or stairs.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "Level id."
+          }
+        },
+        "required": [
+          "id"
+        ],
+        "additionalProperties": false
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "add_wall",
+      "description": "Add a straight wall between two points of a level’s floor plan.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "levelId": {
+            "type": "string",
+            "description": "Level id; defaults to the lowest level."
+          },
+          "start": {
+            "type": "object",
+            "description": "Start of the centre line, m.",
+            "properties": {
+              "x": {
+                "type": "number"
+              },
+              "z": {
+                "type": "number"
+              }
+            },
+            "required": [
+              "x",
+              "z"
+            ],
+            "additionalProperties": false
+          },
+          "end": {
+            "type": "object",
+            "description": "End of the centre line, m.",
+            "properties": {
+              "x": {
+                "type": "number"
+              },
+              "z": {
+                "type": "number"
+              }
+            },
+            "required": [
+              "x",
+              "z"
+            ],
+            "additionalProperties": false
+          },
+          "thickness": {
+            "type": "number",
+            "description": "m.",
+            "minimum": 0.05,
+            "maximum": 0.6
+          },
+          "height": {
+            "type": "number",
+            "description": "m; at most the level height.",
+            "minimum": 2,
+            "maximum": 4
+          }
+        },
+        "required": [
+          "start",
+          "end"
+        ],
+        "additionalProperties": false
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "update_wall",
+      "description": "Move a wall’s ends or change its thickness or height. Walls joined at a moved end move with it, so rooms stay closed.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "Wall id."
+          },
+          "start": {
+            "type": "object",
+            "description": "Start of the centre line, m.",
+            "properties": {
+              "x": {
+                "type": "number"
+              },
+              "z": {
+                "type": "number"
+              }
+            },
+            "required": [
+              "x",
+              "z"
+            ],
+            "additionalProperties": false
+          },
+          "end": {
+            "type": "object",
+            "description": "End of the centre line, m.",
+            "properties": {
+              "x": {
+                "type": "number"
+              },
+              "z": {
+                "type": "number"
+              }
+            },
+            "required": [
+              "x",
+              "z"
+            ],
+            "additionalProperties": false
+          },
+          "thickness": {
+            "type": "number",
+            "description": "m.",
+            "minimum": 0.05,
+            "maximum": 0.6
+          },
+          "height": {
+            "type": "number",
+            "description": "m; at most the level height.",
+            "minimum": 2,
+            "maximum": 4
+          }
+        },
+        "required": [
+          "id"
+        ],
+        "additionalProperties": false
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "delete_wall",
+      "description": "Delete a wall and its doors and windows. Refused while a room uses the wall.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "Wall id."
+          }
+        },
+        "required": [
+          "id"
+        ],
+        "additionalProperties": false
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "add_room",
+      "description": "Add a room, either from existing walls (`wallIds`) or as a rectangle (`rect`). A rectangle reuses walls already on its sides — a wall shared by two rooms stays one wall — and creates the missing ones.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "levelId": {
+            "type": "string",
+            "description": "Level id; defaults to the lowest level."
+          },
+          "name": {
+            "type": "string",
+            "description": "Display name, e.g. \"Kitchen\"."
+          },
+          "usage": {
+            "type": "string",
+            "enum": [
+              "living",
+              "kitchen",
+              "dining",
+              "bedroom",
+              "bathroom",
+              "office",
+              "hall",
+              "storage",
+              "garage",
+              "other"
+            ],
+            "description": "What the room is for."
+          },
+          "wallIds": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "minItems": 3,
+            "description": "Walls forming one closed loop on the room’s level, in any order."
+          },
+          "rect": {
+            "type": "object",
+            "description": "Axis-aligned rectangle: corner (x, z) and its size along +X and +Z, m. Use instead of wallIds.",
+            "properties": {
+              "x": {
+                "type": "number"
+              },
+              "z": {
+                "type": "number"
+              },
+              "width": {
+                "type": "number",
+                "exclusiveMinimum": 0
+              },
+              "depth": {
+                "type": "number",
+                "exclusiveMinimum": 0
+              }
+            },
+            "required": [
+              "x",
+              "z",
+              "width",
+              "depth"
+            ],
+            "additionalProperties": false
+          },
+          "thickness": {
+            "type": "number",
+            "description": "Thickness of walls a rectangle creates, m.",
+            "minimum": 0.05,
+            "maximum": 0.6
+          },
+          "height": {
+            "type": "number",
+            "description": "Height of walls a rectangle creates, m.",
+            "minimum": 2,
+            "maximum": 4
+          }
+        },
+        "required": [],
+        "additionalProperties": false
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "update_room",
+      "description": "Rename a room, change its usage or the walls around it.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "Room id."
+          },
+          "name": {
+            "type": "string",
+            "description": "Display name, e.g. \"Kitchen\"."
+          },
+          "usage": {
+            "type": "string",
+            "enum": [
+              "living",
+              "kitchen",
+              "dining",
+              "bedroom",
+              "bathroom",
+              "office",
+              "hall",
+              "storage",
+              "garage",
+              "other"
+            ],
+            "description": "What the room is for."
+          },
+          "wallIds": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "minItems": 3,
+            "description": "Walls forming one closed loop on the room’s level, in any order."
+          }
+        },
+        "required": [
+          "id"
+        ],
+        "additionalProperties": false
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "delete_room",
+      "description": "Delete a room and its fixtures. Its walls stay.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "Room id."
+          }
+        },
+        "required": [
+          "id"
+        ],
+        "additionalProperties": false
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "add_door",
+      "description": "Cut a door into a wall. It must fit inside the wall and not overlap another opening.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "wallId": {
+            "type": "string",
+            "description": "Wall the opening is cut into."
+          },
+          "offset": {
+            "type": "number",
+            "description": "Distance from the wall’s start to the opening’s near edge, m.",
+            "minimum": 0
+          },
+          "width": {
+            "type": "number",
+            "description": "m.",
+            "minimum": 0.6,
+            "maximum": 1.2
+          },
+          "height": {
+            "type": "number",
+            "description": "m; a door starts at the floor.",
+            "minimum": 1.8,
+            "maximum": 3
+          },
+          "hinge": {
+            "type": "string",
+            "enum": [
+              "left",
+              "right"
+            ]
+          },
+          "swing": {
+            "type": "string",
+            "enum": [
+              "in",
+              "out"
+            ],
+            "description": "`in` opens towards the wall’s left side."
+          }
+        },
+        "required": [
+          "wallId",
+          "offset"
+        ],
+        "additionalProperties": false
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "add_window",
+      "description": "Cut a window into a wall. It must fit inside the wall, below its top, and not overlap another opening.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "wallId": {
+            "type": "string",
+            "description": "Wall the opening is cut into."
+          },
+          "offset": {
+            "type": "number",
+            "description": "Distance from the wall’s start to the opening’s near edge, m.",
+            "minimum": 0
+          },
+          "width": {
+            "type": "number",
+            "description": "m.",
+            "minimum": 0.3,
+            "maximum": 4
+          },
+          "height": {
+            "type": "number",
+            "description": "m.",
+            "minimum": 0.3,
+            "maximum": 3
+          },
+          "sill": {
+            "type": "number",
+            "description": "Height of the window’s bottom above the floor, m.",
+            "minimum": 0
+          }
+        },
+        "required": [
+          "wallId",
+          "offset"
+        ],
+        "additionalProperties": false
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "update_opening",
+      "description": "Move or resize a door or window. `sill` is for windows only; `hinge` and `swing` for doors only.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "Door or window id."
+          },
+          "offset": {
+            "type": "number",
+            "description": "Distance from the wall’s start to the opening’s near edge, m.",
+            "minimum": 0
+          },
+          "width": {
+            "type": "number",
+            "description": "m.",
+            "minimum": 0.3,
+            "maximum": 4
+          },
+          "height": {
+            "type": "number",
+            "description": "m.",
+            "minimum": 0.3,
+            "maximum": 3
+          },
+          "sill": {
+            "type": "number",
+            "description": "Height of the window’s bottom above the floor, m.",
+            "minimum": 0
+          },
+          "hinge": {
+            "type": "string",
+            "enum": [
+              "left",
+              "right"
+            ]
+          },
+          "swing": {
+            "type": "string",
+            "enum": [
+              "in",
+              "out"
+            ],
+            "description": "`in` opens towards the wall’s left side."
+          }
+        },
+        "required": [
+          "id"
+        ],
+        "additionalProperties": false
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "delete_opening",
+      "description": "Delete a door or window.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "Door or window id."
+          }
+        },
+        "required": [
+          "id"
+        ],
+        "additionalProperties": false
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "set_roof",
+      "description": "Put a roof on the top level, replacing the roof already there.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "shape": {
+            "type": "string",
+            "enum": [
+              "flat",
+              "gable"
+            ]
+          },
+          "pitch": {
+            "type": "number",
+            "description": "Degrees; 0 for a flat roof.",
+            "minimum": 0,
+            "maximum": 60
+          },
+          "overhang": {
+            "type": "number",
+            "description": "How far the roof sticks out past the walls, m.",
+            "minimum": 0,
+            "maximum": 1.5
+          }
+        },
+        "required": [],
+        "additionalProperties": false
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "update_roof",
+      "description": "Change a roof’s shape, pitch or overhang. Switching to flat sets the pitch to 0.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "Roof id."
+          },
+          "shape": {
+            "type": "string",
+            "enum": [
+              "flat",
+              "gable"
+            ]
+          },
+          "pitch": {
+            "type": "number",
+            "description": "Degrees; 0 for a flat roof.",
+            "minimum": 0,
+            "maximum": 60
+          },
+          "overhang": {
+            "type": "number",
+            "description": "How far the roof sticks out past the walls, m.",
+            "minimum": 0,
+            "maximum": 1.5
+          }
+        },
+        "required": [
+          "id"
+        ],
+        "additionalProperties": false
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "remove_roof",
+      "description": "Remove the roof (by id, or the top level’s roof).",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "Roof id; defaults to the top level’s roof."
+          }
+        },
+        "required": [],
+        "additionalProperties": false
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "add_stair",
+      "description": "Add a straight stair from a level to the level directly above. Needs at least two levels.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "fromLevelId": {
+            "type": "string",
+            "description": "Bottom level; defaults to the lowest level."
+          },
+          "position": {
+            "type": "object",
+            "description": "Centre of the bottom step’s front edge, m.",
+            "properties": {
+              "x": {
+                "type": "number"
+              },
+              "z": {
+                "type": "number"
+              }
+            },
+            "required": [
+              "x",
+              "z"
+            ],
+            "additionalProperties": false
+          },
+          "rotation": {
+            "type": "number",
+            "description": "Degrees about Y; at 0 the stair climbs towards +Z."
+          },
+          "width": {
+            "type": "number",
+            "description": "m.",
+            "minimum": 0.6,
+            "maximum": 2
+          },
+          "run": {
+            "type": "number",
+            "description": "Horizontal length of the flight, m.",
+            "minimum": 1,
+            "maximum": 8
+          }
+        },
+        "required": [
+          "position"
+        ],
+        "additionalProperties": false
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "update_stair",
+      "description": "Move, turn or resize a stair.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "Stair id."
+          },
+          "position": {
+            "type": "object",
+            "description": "Centre of the bottom step’s front edge, m.",
+            "properties": {
+              "x": {
+                "type": "number"
+              },
+              "z": {
+                "type": "number"
+              }
+            },
+            "required": [
+              "x",
+              "z"
+            ],
+            "additionalProperties": false
+          },
+          "rotation": {
+            "type": "number",
+            "description": "Degrees about Y; at 0 the stair climbs towards +Z."
+          },
+          "width": {
+            "type": "number",
+            "description": "m.",
+            "minimum": 0.6,
+            "maximum": 2
+          },
+          "run": {
+            "type": "number",
+            "description": "Horizontal length of the flight, m.",
+            "minimum": 1,
+            "maximum": 8
+          }
+        },
+        "required": [
+          "id"
+        ],
+        "additionalProperties": false
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "delete_stair",
+      "description": "Delete a stair.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "Stair id."
+          }
+        },
+        "required": [
+          "id"
+        ],
+        "additionalProperties": false
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "add_fixture",
+      "description": "Add a countertop, sink, washbasin, shower or bathtub to a room. Its footprint must be inside the room and clear of every wall.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "roomId": {
+            "type": "string",
+            "description": "Room id."
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "countertop",
+              "sink",
+              "washbasin",
+              "shower",
+              "bathtub"
+            ]
+          },
+          "position": {
+            "type": "object",
+            "description": "Centre of the footprint, m.",
+            "properties": {
+              "x": {
+                "type": "number"
+              },
+              "z": {
+                "type": "number"
+              }
+            },
+            "required": [
+              "x",
+              "z"
+            ],
+            "additionalProperties": false
+          },
+          "rotation": {
+            "type": "number",
+            "description": "Degrees about Y."
+          },
+          "size": {
+            "type": "object",
+            "description": "Footprint width (local X) and depth (local Z), and height, m.",
+            "properties": {
+              "width": {
+                "type": "number",
+                "description": "m.",
+                "minimum": 0.2,
+                "maximum": 3
+              },
+              "depth": {
+                "type": "number",
+                "description": "m.",
+                "minimum": 0.2,
+                "maximum": 3
+              },
+              "height": {
+                "type": "number",
+                "description": "m.",
+                "minimum": 0.2,
+                "maximum": 3
+              }
+            },
+            "additionalProperties": false
+          }
+        },
+        "required": [
+          "roomId",
+          "kind",
+          "position"
+        ],
+        "additionalProperties": false
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "update_fixture",
+      "description": "Move, turn or resize a fixture, or move it to another room.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "Fixture id."
+          },
+          "roomId": {
+            "type": "string",
+            "description": "Room id."
+          },
+          "position": {
+            "type": "object",
+            "description": "Centre of the footprint, m.",
+            "properties": {
+              "x": {
+                "type": "number"
+              },
+              "z": {
+                "type": "number"
+              }
+            },
+            "required": [
+              "x",
+              "z"
+            ],
+            "additionalProperties": false
+          },
+          "rotation": {
+            "type": "number",
+            "description": "Degrees about Y."
+          },
+          "size": {
+            "type": "object",
+            "description": "Footprint width (local X) and depth (local Z), and height, m.",
+            "properties": {
+              "width": {
+                "type": "number",
+                "description": "m.",
+                "minimum": 0.2,
+                "maximum": 3
+              },
+              "depth": {
+                "type": "number",
+                "description": "m.",
+                "minimum": 0.2,
+                "maximum": 3
+              },
+              "height": {
+                "type": "number",
+                "description": "m.",
+                "minimum": 0.2,
+                "maximum": 3
+              }
+            },
+            "additionalProperties": false
+          }
+        },
+        "required": [
+          "id"
+        ],
+        "additionalProperties": false
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "delete_fixture",
+      "description": "Delete a fixture.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "Fixture id."
+          }
+        },
+        "required": [
+          "id"
+        ],
+        "additionalProperties": false
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "apply_material",
+      "description": "Put a material on one surface of an object, or clear it with materialId null. Slots: wallLeft/wallRight (wall), roomFloor/roomCeiling (room), roof, openingFrame (door or window), doorLeaf (door), stair, fixture.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "target": {
+            "type": "string",
+            "description": "Id of the wall, room, opening, roof, stair or fixture."
+          },
+          "slot": {
+            "type": "string",
+            "enum": [
+              "wallLeft",
+              "wallRight",
+              "roomFloor",
+              "roomCeiling",
+              "roof",
+              "openingFrame",
+              "doorLeaf",
+              "stair",
+              "fixture"
+            ]
+          },
+          "materialId": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Material id from the catalogue, or null to clear."
+          }
+        },
+        "required": [
+          "target",
+          "slot",
+          "materialId"
+        ],
+        "additionalProperties": false
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "get_house",
+      "description": "Return the whole house model.",
+      "parameters": {
+        "type": "object",
+        "properties": {},
+        "required": [],
+        "additionalProperties": false
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "list_objects",
+      "description": "List objects as {id, type, label, levelId}, optionally filtered by type or level.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "type": {
+            "type": "string",
+            "enum": [
+              "level",
+              "wall",
+              "room",
+              "opening",
+              "roof",
+              "stair",
+              "fixture"
+            ]
+          },
+          "levelId": {
+            "type": "string",
+            "description": "Only objects on this level."
+          }
+        },
+        "required": [],
+        "additionalProperties": false
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "validate_house",
+      "description": "Check every invariant of the house and list what is broken.",
+      "parameters": {
+        "type": "object",
+        "properties": {},
+        "required": [],
+        "additionalProperties": false
+      }
+    }
+  }
+]

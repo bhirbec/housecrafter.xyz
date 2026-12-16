@@ -6,3 +6,5 @@ dist/
 .DS_Store
 *.log
 coverage/
+/.open-ai.key
+*.key
