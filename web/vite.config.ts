@@ -36,8 +36,9 @@ function textureAssets(): Plugin {
 export default defineConfig({
   base: "/",
   plugins: [react(), textureAssets()],
-  // packages/agent has no node_modules of its own: its domain import resolves to web's copy.
-  resolve: { dedupe: ["@housecrafter/domain"] },
+  // packages/agent and packages/walk have no node_modules of their own: their imports resolve to
+  // web's copies. marble3 ships three 0.163 for itself; it shares web's so the walk has one Three.
+  resolve: { dedupe: ["@housecrafter/domain", "@housecrafter/textures", "marble3", "three"] },
   // The agent calls the API at /api; locally that is api/ on its default port (api/README.md).
   server: { port: 5173, proxy: { "/api": "http://127.0.0.1:8787" } },
 });
