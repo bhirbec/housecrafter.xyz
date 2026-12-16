@@ -65,7 +65,7 @@
     "type": "function",
     "function": {
       "name": "delete_level",
-      "description": "Delete an empty level. Refused for the last level or one that still holds walls, rooms, a roof or stairs.",
+      "description": "Delete an empty level. Refused for the last level or one that still holds walls, rooms, a roof, stairs, columns or railings.",
       "parameters": {
         "type": "object",
         "properties": {
@@ -152,7 +152,7 @@
     "type": "function",
     "function": {
       "name": "update_wall",
-      "description": "Move a wall’s ends or change its thickness or height. Walls joined at a moved end move with it, so rooms stay closed.",
+      "description": "Move a wall’s ends or change its thickness or height. Walls joined at a moved end move with it, so rooms stay closed. Refused when a door or window would no longer fit its wall.",
       "parameters": {
         "type": "object",
         "properties": {
@@ -572,8 +572,10 @@
             "type": "string",
             "enum": [
               "flat",
-              "gable"
-            ]
+              "gable",
+              "hip"
+            ],
+            "description": "gable: two slopes and a ridge; hip: four slopes; flat: a slab."
           },
           "pitch": {
             "type": "number",
@@ -597,7 +599,7 @@
     "type": "function",
     "function": {
       "name": "update_roof",
-      "description": "Change a roof’s shape, pitch or overhang. Switching to flat sets the pitch to 0. The roof stays on the highest level that has walls.",
+      "description": "Change a roof’s shape (flat, gable, hip), pitch or overhang. Switching to flat sets the pitch to 0. The roof stays on the highest level that has walls.",
       "parameters": {
         "type": "object",
         "properties": {
@@ -609,8 +611,10 @@
             "type": "string",
             "enum": [
               "flat",
-              "gable"
-            ]
+              "gable",
+              "hip"
+            ],
+            "description": "gable: two slopes and a ridge; hip: four slopes; flat: a slab."
           },
           "pitch": {
             "type": "number",
@@ -636,7 +640,7 @@
     "type": "function",
     "function": {
       "name": "remove_roof",
-      "description": "Remove the roof (by id, or the house’s roof).",
+      "description": "Remove the roof (by id, or the house’s roof), and the chimneys standing on it.",
       "parameters": {
         "type": "object",
         "properties": {
@@ -780,7 +784,7 @@
     "type": "function",
     "function": {
       "name": "add_fixture",
-      "description": "Add a countertop, sink, washbasin, shower or bathtub to a room. Its footprint must be inside the room and clear of every wall.",
+      "description": "Add fixed kitchen or bathroom equipment to a room: countertop, sink, cabinet (tall built-in), washbasin, shower, bathtub or wc. Its footprint must be inside the room and clear of every wall; at rotation 0 its back is towards -Z.",
       "parameters": {
         "type": "object",
         "properties": {
@@ -793,9 +797,11 @@
             "enum": [
               "countertop",
               "sink",
+              "cabinet",
               "washbasin",
               "shower",
-              "bathtub"
+              "bathtub",
+              "wc"
             ]
           },
           "position": {
@@ -947,14 +953,461 @@
   {
     "type": "function",
     "function": {
+      "name": "add_column",
+      "description": "Add a free-standing column (post) on a level, e.g. to carry a porch. It must stand clear of every wall.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "levelId": {
+            "type": "string",
+            "description": "Level id; defaults to the lowest level."
+          },
+          "position": {
+            "type": "object",
+            "description": "Centre of the footprint, m.",
+            "properties": {
+              "x": {
+                "type": "number"
+              },
+              "z": {
+                "type": "number"
+              }
+            },
+            "required": [
+              "x",
+              "z"
+            ],
+            "additionalProperties": false
+          },
+          "shape": {
+            "type": "string",
+            "enum": [
+              "square",
+              "round"
+            ]
+          },
+          "size": {
+            "type": "number",
+            "description": "Side of a square column or diameter of a round one, m.",
+            "minimum": 0.1,
+            "maximum": 1
+          },
+          "height": {
+            "type": "number",
+            "description": "m; at most the level height.",
+            "minimum": 1,
+            "maximum": 6
+          }
+        },
+        "required": [
+          "position"
+        ],
+        "additionalProperties": false
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "update_column",
+      "description": "Move or resize a column, or change its shape.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "Column id."
+          },
+          "position": {
+            "type": "object",
+            "description": "Centre of the footprint, m.",
+            "properties": {
+              "x": {
+                "type": "number"
+              },
+              "z": {
+                "type": "number"
+              }
+            },
+            "required": [
+              "x",
+              "z"
+            ],
+            "additionalProperties": false
+          },
+          "shape": {
+            "type": "string",
+            "enum": [
+              "square",
+              "round"
+            ]
+          },
+          "size": {
+            "type": "number",
+            "description": "Side of a square column or diameter of a round one, m.",
+            "minimum": 0.1,
+            "maximum": 1
+          },
+          "height": {
+            "type": "number",
+            "description": "m; at most the level height.",
+            "minimum": 1,
+            "maximum": 6
+          }
+        },
+        "required": [
+          "id"
+        ],
+        "additionalProperties": false
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "delete_column",
+      "description": "Delete a column.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "Column id."
+          }
+        },
+        "required": [
+          "id"
+        ],
+        "additionalProperties": false
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "add_railing",
+      "description": "Add a guardrail (around a terrace, a landing or a stairwell) or a garden fence along a straight line.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "levelId": {
+            "type": "string",
+            "description": "Level id; defaults to the lowest level."
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "guardrail",
+              "fence"
+            ],
+            "description": "guardrail: posts, a top rail and balusters; fence: posts and boards."
+          },
+          "start": {
+            "type": "object",
+            "description": "Start of the line, m.",
+            "properties": {
+              "x": {
+                "type": "number"
+              },
+              "z": {
+                "type": "number"
+              }
+            },
+            "required": [
+              "x",
+              "z"
+            ],
+            "additionalProperties": false
+          },
+          "end": {
+            "type": "object",
+            "description": "End of the line, m.",
+            "properties": {
+              "x": {
+                "type": "number"
+              },
+              "z": {
+                "type": "number"
+              }
+            },
+            "required": [
+              "x",
+              "z"
+            ],
+            "additionalProperties": false
+          },
+          "height": {
+            "type": "number",
+            "description": "m.",
+            "minimum": 0.5,
+            "maximum": 2.2
+          }
+        },
+        "required": [
+          "start",
+          "end"
+        ],
+        "additionalProperties": false
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "update_railing",
+      "description": "Move a guardrail’s or fence’s ends, change its height or switch between guardrail and fence.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "Railing id."
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "guardrail",
+              "fence"
+            ],
+            "description": "guardrail: posts, a top rail and balusters; fence: posts and boards."
+          },
+          "start": {
+            "type": "object",
+            "description": "Start of the line, m.",
+            "properties": {
+              "x": {
+                "type": "number"
+              },
+              "z": {
+                "type": "number"
+              }
+            },
+            "required": [
+              "x",
+              "z"
+            ],
+            "additionalProperties": false
+          },
+          "end": {
+            "type": "object",
+            "description": "End of the line, m.",
+            "properties": {
+              "x": {
+                "type": "number"
+              },
+              "z": {
+                "type": "number"
+              }
+            },
+            "required": [
+              "x",
+              "z"
+            ],
+            "additionalProperties": false
+          },
+          "height": {
+            "type": "number",
+            "description": "m.",
+            "minimum": 0.5,
+            "maximum": 2.2
+          }
+        },
+        "required": [
+          "id"
+        ],
+        "additionalProperties": false
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "delete_railing",
+      "description": "Delete a guardrail or fence.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "Railing id."
+          }
+        },
+        "required": [
+          "id"
+        ],
+        "additionalProperties": false
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "add_chimney",
+      "description": "Add a chimney stack through the roof. Needs a roof; by default it tops out 0.6 m above the ridge.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "position": {
+            "type": "object",
+            "description": "Centre of the stack on the plan, inside the walls under the roof, m.",
+            "properties": {
+              "x": {
+                "type": "number"
+              },
+              "z": {
+                "type": "number"
+              }
+            },
+            "required": [
+              "x",
+              "z"
+            ],
+            "additionalProperties": false
+          },
+          "width": {
+            "type": "number",
+            "description": "Along X, m.",
+            "minimum": 0.3,
+            "maximum": 1.5
+          },
+          "depth": {
+            "type": "number",
+            "description": "Along Z, m.",
+            "minimum": 0.3,
+            "maximum": 1.5
+          },
+          "height": {
+            "type": "number",
+            "description": "Height above the top of the walls under the roof, m.",
+            "minimum": 0.5,
+            "maximum": 8
+          }
+        },
+        "required": [
+          "position"
+        ],
+        "additionalProperties": false
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "update_chimney",
+      "description": "Move or resize a chimney.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "Chimney id."
+          },
+          "position": {
+            "type": "object",
+            "description": "Centre of the stack on the plan, inside the walls under the roof, m.",
+            "properties": {
+              "x": {
+                "type": "number"
+              },
+              "z": {
+                "type": "number"
+              }
+            },
+            "required": [
+              "x",
+              "z"
+            ],
+            "additionalProperties": false
+          },
+          "width": {
+            "type": "number",
+            "description": "Along X, m.",
+            "minimum": 0.3,
+            "maximum": 1.5
+          },
+          "depth": {
+            "type": "number",
+            "description": "Along Z, m.",
+            "minimum": 0.3,
+            "maximum": 1.5
+          },
+          "height": {
+            "type": "number",
+            "description": "Height above the top of the walls under the roof, m.",
+            "minimum": 0.5,
+            "maximum": 8
+          }
+        },
+        "required": [
+          "id"
+        ],
+        "additionalProperties": false
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "delete_chimney",
+      "description": "Delete a chimney.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "Chimney id."
+          }
+        },
+        "required": [
+          "id"
+        ],
+        "additionalProperties": false
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "list_materials",
+      "description": "List the material catalogue as {id, name, category, allowedSlots}, optionally only the materials that fit one slot.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "slot": {
+            "type": "string",
+            "enum": [
+              "wallLeft",
+              "wallRight",
+              "roomFloor",
+              "roomCeiling",
+              "roof",
+              "openingFrame",
+              "doorLeaf",
+              "stair",
+              "fixture",
+              "column",
+              "railing",
+              "chimney"
+            ],
+            "description": "Only materials allowed on this slot."
+          }
+        },
+        "required": [],
+        "additionalProperties": false
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
       "name": "apply_material",
-      "description": "Put a material on one surface of an object, or clear it with materialId null. Slots: wallLeft/wallRight (wall), roomFloor/roomCeiling (room), roof, openingFrame (door or window), doorLeaf (door), stair, fixture.",
+      "description": "Put a material on one surface of an object, or clear it with materialId null. Slots: wallLeft/wallRight (a wall’s two faces), roomFloor/roomCeiling (room), roof, openingFrame (door or window), doorLeaf (door), stair, fixture, column, railing, chimney. Take materialId from list_materials; a material that does not fit the slot is refused.",
       "parameters": {
         "type": "object",
         "properties": {
           "target": {
             "type": "string",
-            "description": "Id of the wall, room, opening, roof, stair or fixture."
+            "description": "Id of the wall, room, opening, roof, stair, fixture, column, railing or chimney."
           },
           "slot": {
             "type": "string",
@@ -967,7 +1420,10 @@
               "openingFrame",
               "doorLeaf",
               "stair",
-              "fixture"
+              "fixture",
+              "column",
+              "railing",
+              "chimney"
             ]
           },
           "materialId": {
@@ -1017,7 +1473,10 @@
               "opening",
               "roof",
               "stair",
-              "fixture"
+              "fixture",
+              "column",
+              "railing",
+              "chimney"
             ]
           },
           "levelId": {
@@ -1034,7 +1493,7 @@
     "type": "function",
     "function": {
       "name": "validate_house",
-      "description": "Check every invariant of the house and list what is broken.",
+      "description": "Check the house. `issues` are broken invariants (valid is false). `warnings` are design gaps in a house that is still valid: a room with no door or that cannot be reached, no entry door, a window in an interior wall, overlapping rooms, no roof, a fixture in the wrong kind of room.",
       "parameters": {
         "type": "object",
         "properties": {},

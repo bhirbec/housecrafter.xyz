@@ -1,9 +1,9 @@
-import { summarize, type ActionResult, type History, type Id } from '@housecrafter/domain';
+import { designWarnings, roomPolygon, summarize, validateHouse, type ActionResult, type History, type House, type Id } from '@housecrafter/domain';
 import type { AgentMessage, AgentReply, AgentRequest, ToolCall, ToolResult } from './types.ts';
 
-export const MAX_ROUNDS = 12;
-/** How many times one turn sends the model back to edits the house refused before taking its answer. */
-export const MAX_CORRECTIONS = 2;
+export const MAX_ROUNDS = 16;
+/** How many times one turn sends the model back to refused edits or to gaps it left before taking its answer. */
+export const MAX_CORRECTIONS = 3;
 // Refusals a retry on the right wall or offset can fix; a malformed call is not one of them.
 const RETRYABLE = new Set(['out_of_range', 'conflict', 'not_found']);
 
@@ -27,14 +27,18 @@ export interface TurnResult {
   error?: string;
   /** Ids the last successful edit selected, for the view to highlight. */
   select?: Id[];
+  /** Edits the house refused that no later call of the same action made good: what was not done, whatever the model says. */
+  unresolved: string[];
+  /** Broken invariants and design gaps this turn left in the house that were not there before it. */
+  gaps: string[];
 }
 
 const n = (v: number) => String(Number(v.toFixed(2)));
 
 /**
  * The house as the model sees it every round, one object per line. Walls carry their ends and
- * length, openings their wall and span, rooms their walls: `add_room` splits shared walls, so an id
- * the model remembers from an earlier round can be a shorter piece by now.
+ * length, openings their wall and span, rooms their extent and walls: `add_room` splits shared
+ * walls, so an id the model remembers from an earlier round can be a shorter piece by now.
  */
 export function houseSummary(history: History): string {
   const house = history.state;
@@ -45,9 +49,21 @@ export function houseSummary(history: History): string {
       return ` from (${n(w.start.x)}, ${n(w.start.z)}) to (${n(w.end.x)}, ${n(w.end.z)}), length ${n(length)} m`;
     }
     const o = house.openings.find((x) => x.id === id);
-    if (o) return ` in ${o.wallId} at ${n(o.offset)}–${n(o.offset + o.width)} m from its start`;
+    if (o) return ` in ${o.wallId} at ${n(o.offset)}–${n(o.offset + o.width)} m from its start, ${n(o.width)} × ${n(o.height)} m`;
     const r = house.rooms.find((x) => x.id === id);
-    return r ? ` walls ${r.wallIds.join(', ')}` : '';
+    if (r) {
+      const poly = roomPolygon(house, r) ?? [];
+      const span = (k: 'x' | 'z') => (poly.length ? `${k} ${n(Math.min(...poly.map((p) => p[k])))}–${n(Math.max(...poly.map((p) => p[k])))}` : '');
+      return ` ${span('x')} ${span('z')} walls ${r.wallIds.join(', ')}`.replace(/ +/g, ' ');
+    }
+    const f = house.fixtures.find((x) => x.id === id);
+    if (f) return ` in ${f.roomId} at (${n(f.position.x)}, ${n(f.position.z)}), ${n(f.size.width)} × ${n(f.size.depth)} m, turned ${n(f.rotation)}°`;
+    const roof = house.roofs.find((x) => x.id === id);
+    if (roof) return ` pitch ${n(roof.pitch)}°, overhang ${n(roof.overhang)} m`;
+    const c = house.columns.find((x) => x.id === id) ?? house.chimneys.find((x) => x.id === id);
+    if (c) return ` at (${n(c.position.x)}, ${n(c.position.z)})`;
+    const rail = house.railings.find((x) => x.id === id);
+    return rail ? ` from (${n(rail.start.x)}, ${n(rail.start.z)}) to (${n(rail.end.x)}, ${n(rail.end.z)})` : '';
   };
   return summarize(house)
     .map((o) => `${o.id} ${o.type} "${o.label}"${o.levelId && o.type !== 'level' ? ` on ${o.levelId}` : ''}${detail(o.id)}`)
@@ -71,23 +87,35 @@ function execute(history: History, call: ToolCall): ToolResult {
   }
 }
 
+/** Broken invariants and design gaps of the house, as sentences. */
+function houseGaps(house: House): string[] {
+  return [...validateHouse(house).map((i) => i.message), ...designWarnings(house).map((w) => w.message)];
+}
+
 /**
  * Runs one agent turn: asks the model, runs each tool call it returns through the domain actions,
- * hands the results (refusals included) back, and repeats until it answers in plain text.
- * Every edit of the turn is one undo step.
+ * hands the results (refusals included) back, and repeats until it answers in plain text. An answer
+ * is not taken while a refused edit is unresolved or the turn left a gap in the house: the model is
+ * sent back to it, at most `MAX_CORRECTIONS` times. Every edit of the turn is one undo step.
  */
 export async function runTurn(options: TurnOptions): Promise<TurnResult> {
   const { history, send, selection } = options;
   const maxRounds = options.maxRounds ?? MAX_ROUNDS;
   const messages: AgentMessage[] = [...options.messages, { role: 'user', content: options.prompt }];
+  const before = history.state;
+  const known = new Set(houseGaps(before));
   let select: Id[] | undefined;
-  let refused: string[] = [];
+  // Refusals no later call of the same action has made good, oldest first.
+  let pending: { name: string; text: string; retryable: boolean }[] = [];
   let corrections = 0;
+  const newGaps = () => (history.state === before ? [] : houseGaps(history.state).filter((g) => !known.has(g)));
   const finish = (stop: TurnResult['stop'], error?: string): TurnResult => ({
     messages,
     stop,
     ...(error !== undefined ? { error } : {}),
     ...(select ? { select } : {}),
+    unresolved: pending.map((p) => p.text),
+    gaps: newGaps(),
   });
 
   history.beginGroup();
@@ -104,19 +132,27 @@ export async function runTurn(options: TurnOptions): Promise<TurnResult> {
       messages.push(reply.message);
       const calls = reply.message.toolCalls ?? [];
       if (calls.length === 0) {
-        if (refused.length === 0 || corrections >= MAX_CORRECTIONS) return finish('done');
+        const refused = pending.filter((p) => p.retryable);
+        const gaps = refused.length ? [] : newGaps();
+        if ((refused.length === 0 && gaps.length === 0) || corrections >= MAX_CORRECTIONS) return finish('done');
         corrections++;
         messages.push({
           role: 'user',
-          content: `[Housecrafter check] Your last tool round left ${refused.length} refused edit(s) unresolved: ${refused.join('; ')}. The house list has every wall's real ends and length. Retry each on a wall piece it fits, or say exactly which could not be done and why. Do not offer to continue later.`,
+          content: refused.length
+            ? `[Housecrafter check] Your last tool round left ${refused.length} refused edit(s) unresolved: ${refused.map((p) => p.text).join('; ')}. The house list has every wall's real ends and length. Retry each on a wall piece it fits, or say exactly which could not be done and why. Do not offer to continue later.`
+            : `[Housecrafter check] The house you edited still has ${gaps.length} gap(s): ${gaps.join('; ')}. Fix each with the tools, using ids from the current house list; if one cannot be fixed, say exactly which and why. Do not say the house is finished while any remains.`,
         });
-        refused = [];
+        // Named once: a refusal the model answers in words instead of retrying stays in `pending` for the report.
+        pending = pending.map((p) => ({ ...p, retryable: false }));
         continue;
       }
-      refused = [];
       for (const call of calls) {
         const result = execute(history, call);
-        if (!result.ok && RETRYABLE.has(result.error.code)) refused.push(`${call.name} ${result.error.message}`);
+        if (!result.ok) pending.push({ name: call.name, text: `${call.name} ${result.error.message}`, retryable: RETRYABLE.has(result.error.code) });
+        else if (result.changes.length) {
+          const made = pending.findIndex((p) => p.name === call.name);
+          if (made >= 0) pending.splice(made, 1);
+        }
         if (result.ok && result.select) select = result.select;
         messages.push({ role: 'tool', toolCallId: call.id, name: call.name, content: JSON.stringify(result) });
       }

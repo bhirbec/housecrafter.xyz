@@ -4,7 +4,7 @@ import { describe, expect, it, vi } from "vitest";
 import { AGENT_URL, SIGNED_OUT, STOPPED, UNREACHABLE, createSend } from "./api";
 import { entries, runAgentTurn, type AgentStore } from "./turn";
 
-/** The store's shape over a real History: one undo step per `apply`, as `useHouseStore` does. */
+/** The store's shape over a real History: each `apply` groups its own edits and `turn` wraps them in one step, as `useHouseStore` does. */
 function fakeStore() {
   const history = new History(createActions(), createHouse());
   const store: AgentStore & { history: History } = {
@@ -13,6 +13,14 @@ function fakeStore() {
       return history.state;
     },
     apply: vi.fn((name: string, input: unknown) => history.group(() => history.apply(name, input))),
+    async turn(fn) {
+      history.beginGroup();
+      try {
+        return await fn();
+      } finally {
+        history.endGroup();
+      }
+    },
   };
   return store;
 }

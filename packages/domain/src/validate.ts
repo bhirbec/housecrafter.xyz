@@ -1,6 +1,7 @@
 import {
   EPS,
   collinearOverlap,
+  convexOverlap,
   loopPolygon,
   pointInPolygon,
   pointSegmentDistance,
@@ -18,7 +19,7 @@ export interface Issue {
   ids: Id[];
   field?: string;
   /** Names a rule added after houses were already being saved: edits must respect it, loading a saved house does not. */
-  rule?: 'opening-clearance';
+  rule?: 'opening-clearance' | 'fixture-overlap';
 }
 
 type Range = { min: number; max: number };
@@ -227,6 +228,16 @@ export function validateHouse(house: House): Issue[] {
         corners.some((c, i) => segmentDistance(c, corners[(i + 1) % 4]!, w.start, w.end) < w.thickness / 2 - 1e-4),
     );
     if (hit) add('conflict', `Fixture ${f.id} goes through wall ${hit.id}`, [f.id, hit.id], 'position');
+  }
+  for (let i = 0; i < house.fixtures.length; i++) {
+    for (let j = i + 1; j < house.fixtures.length; j++) {
+      const [a, b] = [house.fixtures[i]!, house.fixtures[j]!];
+      if (rooms.get(a.roomId)?.levelId !== rooms.get(b.roomId)?.levelId) continue;
+      const outline = (f: typeof a) => rectangleCorners(f.position, f.size.width, f.size.depth, f.rotation);
+      if (convexOverlap(outline(a), outline(b))) {
+        add('conflict', `The ${a.kind} ${a.id} and the ${b.kind} ${b.id} overlap`, [a.id, b.id], 'position', 'fixture-overlap');
+      }
+    }
   }
 
   // Columns

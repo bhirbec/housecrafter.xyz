@@ -1,5 +1,5 @@
 import { lazy, Suspense, type ReactNode } from "react";
-import { ClerkProvider, Show, SignIn, SignOutButton, SignUp } from "@clerk/react";
+import { ClerkProvider, Show, SignIn, SignOutButton, SignUp, useAuth } from "@clerk/react";
 import { Link, NavLink, Route, Routes, useLocation, useNavigate } from "react-router-dom";
 import { clerkPublishableKey } from "./clerk";
 import { Credits } from "./pages/Credits";
@@ -50,15 +50,7 @@ function ClerkApp({ publishableKey }: { publishableKey: string }) {
       signUpFallbackRedirectUrl="/app"
       afterSignOutUrl="/"
     >
-      <Shell
-        auth={
-          <Show when="signed-in">
-            <SignOutButton>
-              <button className="link-button">Sign out</button>
-            </SignOutButton>
-          </Show>
-        }
-      >
+      <SignedShell>
         <Routes>
           <Route path="/" element={<Landing />} />
           <Route path="/credits" element={<Credits />} />
@@ -79,16 +71,36 @@ function ClerkApp({ publishableKey }: { publishableKey: string }) {
           <Route path="/sign-up/*" element={<AuthCard><SignUp routing="path" path="/sign-up" /></AuthCard>} />
           <Route path="*" element={<NotFound />} />
         </Routes>
-      </Shell>
+      </SignedShell>
     </ClerkProvider>
   );
 }
 
-function Shell({ auth, children }: { auth: ReactNode; children: ReactNode }) {
-  const editor = useLocation().pathname === "/app";
+/** The shell under Clerk: once signed in, `/app` is the editor alone, with its own floating bar. */
+function SignedShell({ children }: { children: ReactNode }) {
+  const { isSignedIn } = useAuth();
+  const editor = useLocation().pathname === "/app" && isSignedIn === true;
+  return (
+    <Shell
+      editor={editor}
+      auth={
+        <Show when="signed-in">
+          <SignOutButton>
+            <button className="link-button">Sign out</button>
+          </SignOutButton>
+        </Show>
+      }
+    >
+      {children}
+    </Shell>
+  );
+}
+
+function Shell({ auth, editor = false, children }: { auth: ReactNode; editor?: boolean; children: ReactNode }) {
   return (
     <div className={editor ? "shell shell-editor" : "shell"}>
-      <header className="header">
+      {/* The editor's canvas takes the whole window: its own bar floats over it. */}
+      <header className="header" hidden={editor}>
         <Link to="/" className="brand">Housecrafter</Link>
         <nav className="nav">
           <NavLink to="/" end>Home</NavLink>
@@ -102,7 +114,6 @@ function Shell({ auth, children }: { auth: ReactNode; children: ReactNode }) {
         </div>
       </header>
       <main className="main">{children}</main>
-      {/* The editor's canvas takes the whole window below the bar. */}
       <footer className="footer" hidden={editor}>
         <nav className="footer-nav" aria-label="Footer">
           <Link to="/">Home</Link>

@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   FIXTURE_KINDS,
+  History,
   createActions,
   createHouse,
   createMaterialRegistry,
@@ -230,6 +231,8 @@ describe('roof, chimney, column, railing, fixtures', () => {
       }
     });
     expect(h.fixtures.map((f) => f.kind)).toEqual([...FIXTURE_KINDS]);
+    expect(refused(h, 'add_fixture', { roomId: 'room_1', kind: 'wc', position: { x: 1.2, z: 0.6 } }).message).toMatch(/overlap/);
+    expect(refused(h, 'update_fixture', { id: h.fixtures[0]!.id, position: h.fixtures[1]!.position }).code).toBe('conflict');
     expect(h.fixtures.find((f) => f.kind === 'wc')!.size).toEqual({ width: 0.4, depth: 0.7, height: 0.8 });
   });
 });
@@ -290,5 +293,25 @@ describe('older saves', () => {
     expect(run(tight, 'set_roof', {}).ok).toBe(true);
     expect(run(tight, 'update_opening', { id: 'door_1', offset: 0.08 }).ok).toBe(false);
     expect(run(tight, 'update_opening', { id: 'door_1', offset: 0.5 }).ok).toBe(true);
+  });
+});
+
+describe('undo steps', () => {
+  it('keeps an edit that groups its own follow-ups inside the turn that made it: one step', () => {
+    const history = new History(actions, createHouse());
+    history.beginGroup();
+    for (const rect of [{ x: 0, z: 0, width: 4, depth: 4 }, { x: 4, z: 0, width: 4, depth: 4 }]) {
+      history.group(() => {
+        history.apply('add_room', { rect });
+        history.apply('apply_material', { target: history.state.rooms.at(-1)!.id, slot: 'roomFloor', materialId: 'oak_floor' });
+      });
+    }
+    history.endGroup();
+    expect(history.state.rooms).toHaveLength(2);
+    expect(history.undo()).toBe(true);
+    expect(history.state).toEqual(createHouse());
+    expect(history.undo()).toBe(false);
+    expect(history.redo()).toBe(true);
+    expect(history.state.rooms.map((r) => r.floorMaterial)).toEqual(['oak_floor', 'oak_floor']);
   });
 });

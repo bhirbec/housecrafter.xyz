@@ -1,4 +1,4 @@
-import { FIXTURE_KINDS, ROOM_USAGES, roomPolygon, type House, type SurfaceSlot } from "@housecrafter/domain";
+import { RAILING_KINDS, ROOF_SHAPES, ROOM_USAGES, roomPolygon, type House, type Point2, type SurfaceSlot, type Wall } from "@housecrafter/domain";
 import type { Field } from "./ActionForm";
 
 type Values = Record<string, unknown>;
@@ -19,19 +19,36 @@ export interface ObjectEntry {
   label: string;
 }
 
-export const GROUPS = ["Levels", "Walls", "Rooms", "Doors & windows", "Roofs", "Stairs", "Fixtures"] as const;
+export const GROUPS = ["Levels", "Rooms", "Walls", "Doors & windows", "Roof", "Stairs & railings", "Fixtures", "Columns"] as const;
+
+const FIXTURE_NAMES: Record<string, string> = { wc: "WC" };
+const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
+const metres = (v: number) => `${Number(v.toFixed(2))} m`;
+const length = (a: Point2, b: Point2) => Math.hypot(b.x - a.x, b.z - a.z);
+export const fixtureName = (kind: string) => FIXTURE_NAMES[kind] ?? cap(kind);
 
 export function listObjects(house: House): ObjectEntry[] {
   const level = (id: string) => house.levels.find((l) => l.id === id)?.name ?? id;
   return [
-    ...house.levels.map((l) => ({ id: l.id, group: "Levels", label: `${l.name} (${l.elevation} m)` })),
-    ...house.walls.map((w) => ({ id: w.id, group: "Walls", label: `${w.id} · ${level(w.levelId)}` })),
+    ...house.levels.map((l) => ({ id: l.id, group: "Levels", label: `${l.name} · ${metres(l.elevation)}` })),
     ...house.rooms.map((r) => ({ id: r.id, group: "Rooms", label: `${r.name} · ${r.usage}` })),
-    ...house.openings.map((o) => ({ id: o.id, group: "Doors & windows", label: `${o.kind} ${o.id} on ${o.wallId}` })),
-    ...house.roofs.map((r) => ({ id: r.id, group: "Roofs", label: `${r.shape} roof ${r.id}` })),
-    ...house.stairs.map((s) => ({ id: s.id, group: "Stairs", label: `${s.id} · ${level(s.fromLevelId)} → ${level(s.toLevelId)}` })),
-    ...house.fixtures.map((f) => ({ id: f.id, group: "Fixtures", label: `${f.kind} ${f.id}` })),
+    ...house.walls.map((w) => ({ id: w.id, group: "Walls", label: `${w.id} · ${metres(length(w.start, w.end))} · ${level(w.levelId)}` })),
+    ...house.openings.map((o) => ({ id: o.id, group: "Doors & windows", label: `${cap(o.kind)} ${o.id} · ${o.wallId}` })),
+    ...house.roofs.map((r) => ({ id: r.id, group: "Roof", label: `${cap(r.shape)} roof` })),
+    ...house.chimneys.map((c) => ({ id: c.id, group: "Roof", label: `Chimney ${c.id}` })),
+    ...house.stairs.map((s) => ({ id: s.id, group: "Stairs & railings", label: `Stair ${s.id} · ${level(s.fromLevelId)} → ${level(s.toLevelId)}` })),
+    ...house.railings.map((r) => ({ id: r.id, group: "Stairs & railings", label: `${cap(r.kind)} ${r.id} · ${metres(length(r.start, r.end))}` })),
+    ...house.fixtures.map((f) => ({ id: f.id, group: "Fixtures", label: `${fixtureName(f.kind)} ${f.id}` })),
+    ...house.columns.map((c) => ({ id: c.id, group: "Columns", label: `${cap(c.shape)} column ${c.id}` })),
   ];
+}
+
+export interface SurfaceSpec {
+  slot: SurfaceSlot;
+  label: string;
+  current: string | undefined;
+  /** The fixture's or railing's kind, where the default material depends on it. */
+  kind?: string;
 }
 
 export interface EditSpec {
@@ -41,17 +58,57 @@ export interface EditSpec {
   action: string;
   input(v: Values): Values;
   remove: [string, Values];
-  slots: { slot: SurfaceSlot; label: string; current: string | undefined }[];
+  slots: SurfaceSpec[];
 }
 
 const merged = (v: Values, key: string, current: object) => (v[key] ? { [key]: { ...current, ...(v[key] as object) } } : {});
 
-/** The editable fields, update action, delete action and material slots of object `id`. */
+function inside(p: Point2, poly: Point2[]): boolean {
+  let hit = false;
+  for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+    const a = poly[i]!;
+    const b = poly[j]!;
+    if (a.z > p.z !== b.z > p.z && p.x < ((b.x - a.x) * (p.z - a.z)) / (b.z - a.z) + a.x) hit = !hit;
+  }
+  return hit;
+}
+
+function area(poly: Point2[]): number {
+  let sum = 0;
+  for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) sum += poly[j]!.x * poly[i]!.z - poly[j]!.z * poly[i]!.x;
+  return Math.abs(sum) / 2;
+}
+
+/** What each face of a wall looks onto: the room it faces, or outdoors. */
+export function wallFaceLabels(house: House, wall: Wall): { left: string; right: string } {
+  const len = length(wall.start, wall.end) || 1;
+  const [dx, dz] = [(wall.end.x - wall.start.x) / len, (wall.end.z - wall.start.z) / len];
+  const mid = { x: (wall.start.x + wall.end.x) / 2, z: (wall.start.z + wall.end.z) / 2 };
+  const reach = wall.thickness / 2 + 0.25;
+  const faces = (sign: number) => {
+    // Left, walking start → end with Y up, is (dz, -dx).
+    const probe = { x: mid.x + dz * reach * sign, z: mid.z - dx * reach * sign };
+    // Where saved rooms overlap, the smallest one is the room the face is really in.
+    const rooms = house.rooms
+      .filter((r) => r.levelId === wall.levelId)
+      .flatMap((r) => {
+        const poly = roomPolygon(house, r);
+        return poly && inside(probe, poly) ? [{ name: r.name, size: area(poly) }] : [];
+      });
+    return rooms.length ? rooms.sort((a, b) => a.size - b.size)[0]!.name : null;
+  };
+  const [l, r] = [faces(1), faces(-1)];
+  if (l && r) return { left: `${l} side`, right: `${r} side` };
+  if (!l && !r) return { left: "Left face", right: "Right face" };
+  return { left: l ? `Inside face · ${l}` : "Outside face", right: r ? `Inside face · ${r}` : "Outside face" };
+}
+
+/** The editable fields, update action, delete action and material surfaces of object `id`. */
 export function editSpec(house: House, id: string): EditSpec | null {
   const level = house.levels.find((o) => o.id === id);
   if (level) {
     return {
-      title: `Level ${level.name}`,
+      title: `Level · ${level.name}`,
       fields: [text("name", "Name"), num("elevation", "Elevation (m)"), num("height", "Height (m)")],
       initial: { ...level },
       action: "update_level",
@@ -62,23 +119,24 @@ export function editSpec(house: House, id: string): EditSpec | null {
   }
   const wall = house.walls.find((o) => o.id === id);
   if (wall) {
+    const faces = wallFaceLabels(house, wall);
     return {
       title: `Wall ${wall.id}`,
-      fields: [num("start.x", "Start x"), num("start.z", "Start z"), num("end.x", "End x"), num("end.z", "End z"), num("thickness", "Thickness (m)"), num("height", "Height (m)")],
+      fields: [num("start.x", "Start x (m)"), num("start.z", "Start z (m)"), num("end.x", "End x (m)"), num("end.z", "End z (m)"), num("thickness", "Thickness (m)"), num("height", "Height (m)")],
       initial: { "start.x": wall.start.x, "start.z": wall.start.z, "end.x": wall.end.x, "end.z": wall.end.z, thickness: wall.thickness, height: wall.height },
       action: "update_wall",
       input: (v) => ({ id, ...v, ...merged(v, "start", wall.start), ...merged(v, "end", wall.end) }),
       remove: ["delete_wall", { id }],
       slots: [
-        { slot: "wallLeft", label: "Left side", current: wall.materials.left },
-        { slot: "wallRight", label: "Right side", current: wall.materials.right },
+        { slot: "wallLeft", label: faces.left, current: wall.materials.left },
+        { slot: "wallRight", label: faces.right, current: wall.materials.right },
       ],
     };
   }
   const room = house.rooms.find((o) => o.id === id);
   if (room) {
     return {
-      title: `Room ${room.name}`,
+      title: `Room · ${room.name}`,
       fields: [text("name", "Name"), select("usage", "Usage", ROOM_USAGES)],
       initial: { name: room.name, usage: room.usage },
       action: "update_room",
@@ -94,12 +152,12 @@ export function editSpec(house: House, id: string): EditSpec | null {
   if (opening) {
     const door = opening.kind === "door";
     return {
-      title: `${door ? "Door" : "Window"} ${opening.id}`,
+      title: `${door ? "Door" : "Window"} ${opening.id} · ${opening.wallId}`,
       fields: [
-        num("offset", "Offset along wall (m)"),
+        num("offset", "From wall start (m)"),
         num("width", "Width (m)"),
         num("height", "Height (m)"),
-        ...(door ? [select("hinge", "Hinge", ["left", "right"]), select("swing", "Swing", ["in", "out"])] : [num("sill", "Sill (m)")]),
+        ...(door ? [select("hinge", "Hinge", ["left", "right"]), select("swing", "Opens", ["in", "out"], ["to the wall’s left", "to the wall’s right"])] : [num("sill", "Sill height (m)")]),
       ],
       initial: { ...opening },
       action: "update_opening",
@@ -114,34 +172,34 @@ export function editSpec(house: House, id: string): EditSpec | null {
   const roof = house.roofs.find((o) => o.id === id);
   if (roof) {
     return {
-      title: `Roof ${roof.id}`,
-      fields: [select("shape", "Shape", ["gable", "flat"]), num("pitch", "Pitch (°)"), num("overhang", "Overhang (m)")],
+      title: `${cap(roof.shape)} roof`,
+      fields: [select("shape", "Shape", ROOF_SHAPES, ["Flat", "Gable", "Hip"]), num("pitch", "Pitch (°)"), num("overhang", "Overhang (m)")],
       initial: { ...roof },
       action: "update_roof",
       input: (v) => ({ id, ...v }),
       remove: ["remove_roof", { id }],
-      slots: [{ slot: "roof", label: "Roof", current: roof.material }],
+      slots: [{ slot: "roof", label: "Roof covering", current: roof.material }],
     };
   }
   const stair = house.stairs.find((o) => o.id === id);
   if (stair) {
     return {
       title: `Stair ${stair.id}`,
-      fields: [num("position.x", "x"), num("position.z", "z"), num("rotation", "Rotation (°)"), num("width", "Width (m)"), num("run", "Run (m)")],
+      fields: [num("position.x", "x (m)"), num("position.z", "z (m)"), num("rotation", "Rotation (°)"), num("width", "Width (m)"), num("run", "Run (m)")],
       initial: { "position.x": stair.position.x, "position.z": stair.position.z, rotation: stair.rotation, width: stair.width, run: stair.run },
       action: "update_stair",
       input: (v) => ({ id, ...v, ...merged(v, "position", stair.position) }),
       remove: ["delete_stair", { id }],
-      slots: [{ slot: "stair", label: "Stair", current: stair.material }],
+      slots: [{ slot: "stair", label: "Treads", current: stair.material }],
     };
   }
   const fixture = house.fixtures.find((o) => o.id === id);
   if (fixture) {
     return {
-      title: `${fixture.kind} ${fixture.id}`,
+      title: `${fixtureName(fixture.kind)} ${fixture.id}`,
       fields: [
-        num("position.x", "x"),
-        num("position.z", "z"),
+        num("position.x", "x (m)"),
+        num("position.z", "z (m)"),
         num("rotation", "Rotation (°)"),
         num("size.width", "Width (m)"),
         num("size.depth", "Depth (m)"),
@@ -158,92 +216,44 @@ export function editSpec(house: House, id: string): EditSpec | null {
       action: "update_fixture",
       input: (v) => ({ id, ...v, ...merged(v, "position", fixture.position), ...merged(v, "size", fixture.size) }),
       remove: ["delete_fixture", { id }],
-      slots: [{ slot: "fixture", label: "Surface", current: fixture.material }],
+      slots: [{ slot: "fixture", label: fixture.kind === "countertop" || fixture.kind === "sink" ? "Worktop" : "Finish", current: fixture.material, kind: fixture.kind }],
+    };
+  }
+  const column = house.columns.find((o) => o.id === id);
+  if (column) {
+    return {
+      title: `Column ${column.id}`,
+      fields: [num("position.x", "x (m)"), num("position.z", "z (m)"), select("shape", "Shape", ["square", "round"], ["Square", "Round"]), num("size", "Size (m)"), num("height", "Height (m)")],
+      initial: { "position.x": column.position.x, "position.z": column.position.z, shape: column.shape, size: column.size, height: column.height },
+      action: "update_column",
+      input: (v) => ({ id, ...v, ...merged(v, "position", column.position) }),
+      remove: ["delete_column", { id }],
+      slots: [{ slot: "column", label: "Finish", current: column.material }],
+    };
+  }
+  const railing = house.railings.find((o) => o.id === id);
+  if (railing) {
+    return {
+      title: `${cap(railing.kind)} ${railing.id}`,
+      fields: [select("kind", "Kind", RAILING_KINDS, ["Guardrail", "Fence"]), num("start.x", "Start x (m)"), num("start.z", "Start z (m)"), num("end.x", "End x (m)"), num("end.z", "End z (m)"), num("height", "Height (m)")],
+      initial: { kind: railing.kind, "start.x": railing.start.x, "start.z": railing.start.z, "end.x": railing.end.x, "end.z": railing.end.z, height: railing.height },
+      action: "update_railing",
+      input: (v) => ({ id, ...v, ...merged(v, "start", railing.start), ...merged(v, "end", railing.end) }),
+      remove: ["delete_railing", { id }],
+      slots: [{ slot: "railing", label: "Finish", current: railing.material, kind: railing.kind }],
+    };
+  }
+  const chimney = house.chimneys.find((o) => o.id === id);
+  if (chimney) {
+    return {
+      title: `Chimney ${chimney.id}`,
+      fields: [num("position.x", "x (m)"), num("position.z", "z (m)"), num("width", "Width (m)"), num("depth", "Depth (m)"), num("height", "Height above walls (m)")],
+      initial: { "position.x": chimney.position.x, "position.z": chimney.position.z, width: chimney.width, depth: chimney.depth, height: chimney.height },
+      action: "update_chimney",
+      input: (v) => ({ id, ...v, ...merged(v, "position", chimney.position) }),
+      remove: ["delete_chimney", { id }],
+      slots: [{ slot: "chimney", label: "Stack", current: chimney.material }],
     };
   }
   return null;
-}
-
-export interface CreateSpec {
-  label: string;
-  action: string;
-  fields: Field[];
-  initial: Initial;
-  input?(v: Values): Values;
-}
-
-/** The add forms, with defaults taken from the house and the current selection. */
-export function createSpecs(house: House, selectedId: string | null): CreateSpec[] {
-  const levelIds = house.levels.map((l) => l.id);
-  const levelNames = house.levels.map((l) => l.name);
-  const selectedLevel =
-    house.levels.find((l) => l.id === selectedId)?.id ??
-    house.rooms.find((r) => r.id === selectedId)?.levelId ??
-    house.walls.find((w) => w.id === selectedId)?.levelId ??
-    levelIds[0];
-  const wallIds = house.walls.map((w) => w.id);
-  const wall = house.walls.find((w) => w.id === selectedId)?.id ?? wallIds[0];
-  const roomIds = house.rooms.map((r) => r.id);
-  const room = house.rooms.find((r) => r.id === selectedId) ?? house.rooms[0];
-  const centre = room ? centroid(roomPolygon(house, room)) : { x: 0, z: 0 };
-  const specs: CreateSpec[] = [
-    { label: "Level", action: "add_level", fields: [text("name", "Name"), num("height", "Height (m)")], initial: { name: `Level ${house.levels.length + 1}`, height: 3 } },
-    {
-      label: "Room (rectangle)",
-      action: "add_room",
-      fields: [
-        select("levelId", "Level", levelIds, levelNames),
-        text("name", "Name"),
-        select("usage", "Usage", ROOM_USAGES),
-        num("rect.x", "x"),
-        num("rect.z", "z"),
-        num("rect.width", "Width (m)"),
-        num("rect.depth", "Depth (m)"),
-      ],
-      initial: { levelId: selectedLevel, name: `Room ${house.rooms.length + 1}`, usage: "living", "rect.x": 0, "rect.z": 0, "rect.width": 4, "rect.depth": 3 },
-    },
-    {
-      label: "Wall",
-      action: "add_wall",
-      fields: [select("levelId", "Level", levelIds, levelNames), num("start.x", "Start x"), num("start.z", "Start z"), num("end.x", "End x"), num("end.z", "End z")],
-      initial: { levelId: selectedLevel, "start.x": 0, "start.z": -2, "end.x": 4, "end.z": -2 },
-    },
-    {
-      label: "Door",
-      action: "add_door",
-      fields: [select("wallId", "Wall", wallIds), num("offset", "Offset (m)"), num("width", "Width (m)"), num("height", "Height (m)")],
-      initial: { wallId: wall, offset: 0.5, width: 0.9, height: 2.1 },
-    },
-    {
-      label: "Window",
-      action: "add_window",
-      fields: [select("wallId", "Wall", wallIds), num("offset", "Offset (m)"), num("width", "Width (m)"), num("height", "Height (m)"), num("sill", "Sill (m)")],
-      initial: { wallId: wall, offset: 1, width: 1.2, height: 1.2, sill: 0.9 },
-    },
-    {
-      label: "Roof",
-      action: "set_roof",
-      fields: [select("shape", "Shape", ["gable", "flat"]), num("overhang", "Overhang (m)")],
-      initial: { shape: "gable", overhang: 0.3 },
-    },
-    {
-      label: "Stair",
-      action: "add_stair",
-      fields: [select("fromLevelId", "From level", levelIds, levelNames), num("position.x", "x"), num("position.z", "z"), num("rotation", "Rotation (°)"), num("width", "Width (m)"), num("run", "Run (m)")],
-      initial: { fromLevelId: levelIds[0], "position.x": centre.x, "position.z": centre.z - 1.5, rotation: 0, width: 0.9, run: 3 },
-    },
-    {
-      label: "Fixture",
-      action: "add_fixture",
-      fields: [select("roomId", "Room", roomIds), select("kind", "Kind", FIXTURE_KINDS), num("position.x", "x"), num("position.z", "z"), num("rotation", "Rotation (°)")],
-      initial: { roomId: room?.id, kind: "countertop", "position.x": centre.x, "position.z": centre.z, rotation: 0 },
-    },
-  ];
-  return specs;
-}
-
-function centroid(poly: { x: number; z: number }[] | null) {
-  if (!poly?.length) return { x: 0, z: 0 };
-  const r = (n: number) => Math.round(n * 100) / 100;
-  return { x: r(poly.reduce((s, p) => s + p.x, 0) / poly.length), z: r(poly.reduce((s, p) => s + p.z, 0) / poly.length) };
 }

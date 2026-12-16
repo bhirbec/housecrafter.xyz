@@ -4,6 +4,7 @@ import {
   createActions,
   createHouse,
   deserialize,
+  runAction,
   serialize,
   type ActionError,
   type ActionResult,
@@ -20,8 +21,14 @@ export interface HouseStore {
    * created; together they are one undo step, and on success the house is saved.
    */
   apply(name: string, input: unknown): ActionResult;
+  /** What `apply` would answer, starting materials included, without touching the house, the history or the save. */
+  preview(name: string, input: unknown): ActionResult;
+  /** Runs `fn` as one undo step, however many edits it applies: an agent turn. */
+  turn<T>(fn: () => Promise<T>): Promise<T>;
   undo(): void;
+  redo(): void;
   canUndo: boolean;
+  canRedo: boolean;
   reset(): void;
   /** Why the saved house could not be loaded, if it could not. */
   loadError: ActionError | null;
@@ -31,7 +38,10 @@ function load(key: string): { house: House; error: ActionError | null } {
   const saved = localStorage.getItem(key);
   if (saved === null) return { house: createHouse(), error: null };
   const r = deserialize(saved);
-  return r.ok ? { house: r.house, error: null } : { house: createHouse(), error: r.error };
+  if (r.ok) return { house: r.house, error: null };
+  // The next edit saves over this key: keep what could not be read where it can be recovered.
+  localStorage.setItem(`${key}:unreadable`, saved);
+  return { house: createHouse(), error: r.error };
 }
 
 /** The signed-in account's house: every change goes through the domain action registry. */
@@ -58,14 +68,45 @@ export function useHouseStore(userId: string, catalogue: MaterialCatalogue): Hou
         if (r.ok) for (const m of defaultMaterials(before, history.state, catalogue)) history.apply("apply_material", m);
         return r;
       });
-      if (result.ok) commit(history.state);
-      return result;
+      if (result.ok && history.state !== before) commit(history.state);
+      return result.ok ? { ...result, state: history.state } : result;
     },
     [history, commit, catalogue],
   );
 
+  const preview = useCallback(
+    (name: string, input: unknown) => {
+      const result = runAction(actions, history.state, name, input);
+      if (!result.ok) return result;
+      let state = result.state;
+      for (const m of defaultMaterials(history.state, state, catalogue)) {
+        const r = runAction(actions, state, "apply_material", m);
+        if (r.ok) state = r.state;
+      }
+      return { ...result, state };
+    },
+    [actions, history, catalogue],
+  );
+
+  const turn = useCallback(
+    async <T,>(fn: () => Promise<T>) => {
+      history.beginGroup();
+      try {
+        return await fn();
+      } finally {
+        history.endGroup();
+        setHouse(history.state);
+      }
+    },
+    [history],
+  );
+
   const undo = useCallback(() => {
     if (history.undo()) commit(history.state);
+  }, [history, commit]);
+
+  const redo = useCallback(() => {
+    if (history.redo()) commit(history.state);
   }, [history, commit]);
 
   const reset = useCallback(() => {
@@ -74,5 +115,5 @@ export function useHouseStore(userId: string, catalogue: MaterialCatalogue): Hou
     commit(fresh.state);
   }, [actions, commit]);
 
-  return { house, apply, undo, canUndo: history.canUndo, reset, loadError: initial.error };
+  return { house, apply, preview, turn, undo, redo, canUndo: history.canUndo, canRedo: history.canRedo, reset, loadError: initial.error };
 }

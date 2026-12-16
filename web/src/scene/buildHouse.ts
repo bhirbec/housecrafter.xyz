@@ -1,60 +1,127 @@
 import * as THREE from "three";
-import { roomPolygon, type House, type Opening, type Point2, type Wall } from "@housecrafter/domain";
+import {
+  DESIGN_DOOR_ANGLE,
+  ceilingHeight,
+  chimneyParts,
+  columnParts,
+  fixtureParts,
+  openingSolids,
+  railingParts,
+  roofFootprint,
+  roofSolid,
+  roomPolygon,
+  type Finish,
+  type House,
+  type Opening,
+  type Part,
+  type Point2,
+  type SurfaceSlot,
+  type Wall,
+} from "@housecrafter/domain";
 import type { MaterialCatalogue } from "../house/materials";
 import { metreUVs, surfaceMaterial } from "./surfaces";
 
-const COLORS = {
-  wall: "#efe9df",
-  floor: "#c9b79c",
-  roof: "#8a3b2e",
-  frame: "#ffffff",
-  leaf: "#9c6b3f",
-  glass: "#9fd3f0",
-  stair: "#b08d64",
-  countertop: "#d8d4cc",
-  sink: "#c7ccd1",
-  washbasin: "#f5f5f5",
-  shower: "#bfe3f2",
-  bathtub: "#f8f8f8",
-} as const;
-
 const DEG = Math.PI / 180;
 const STEP_RISE = 0.18;
+// Shown only until a texture has loaded.
+const LOADING = "#d9d4cb";
 
-/** Builds low-poly meshes for `house`; every mesh's `userData.objectId` is the domain id it draws. */
-export function buildHouse(house: House, catalogue: MaterialCatalogue): THREE.Group {
+const FINISHES: Record<Exclude<Finish, "body" | "frame" | "leaf">, THREE.MeshStandardMaterialParameters> = {
+  glass: { color: "#9fd3f0", transparent: true, opacity: 0.35, roughness: 0.05 },
+  metal: { color: "#b8bcc2", metalness: 0.6, roughness: 0.35 },
+  dark: { color: "#3a3a3c", roughness: 0.8 },
+  white: { color: "#f3f1ec", roughness: 0.6 },
+};
+
+export interface BuildOptions {
+  /** Plan view: no roof, chimney or ceiling, so the rooms show from above. */
+  plan?: boolean;
+  /** Draws the roof see-through, so what is selected under it shows. */
+  ghostRoof?: boolean;
+}
+
+type MatFn = (slot: SurfaceSlot, id: string | undefined, kind?: string, extra?: THREE.MeshStandardMaterialParameters) => THREE.Material;
+
+/** What a mesh draws: the domain object, and the surface slot its material comes from when it has one. */
+function tag<T extends THREE.Object3D>(o: T, id: string, slot?: SurfaceSlot): T {
+  o.userData.objectId = id;
+  if (slot) o.userData.slot = slot;
+  return o;
+}
+
+function partMesh(p: Part, material: THREE.Material): THREE.Mesh {
+  let geometry: THREE.BufferGeometry;
+  if (p.shape === "box") geometry = metreUVs(new THREE.BoxGeometry(...p.size));
+  else {
+    geometry = new THREE.CylinderGeometry(p.size[0] / 2, p.size[0] / 2, p.size[1], 20);
+    // Its side UVs run 0–1 around and up: put them in metres like every other surface.
+    const uv = geometry.getAttribute("uv");
+    for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) * Math.PI * p.size[0], uv.getY(i) * p.size[1]);
+  }
+  const mesh = new THREE.Mesh(geometry, material);
+  mesh.position.set(...p.position);
+  return mesh;
+}
+
+/** Builds low-poly meshes for `house`; every mesh's `userData.objectId` is the domain id it draws, `userData.slot` its surface. */
+export function buildHouse(house: House, catalogue: MaterialCatalogue, options: BuildOptions = {}): THREE.Group {
   const group = new THREE.Group();
   const levels = new Map(house.levels.map((l) => [l.id, l]));
   const elevation = (levelId: string) => levels.get(levelId)?.elevation ?? 0;
-  const mat = (id: string | undefined, fallback: string, extra: THREE.MeshStandardMaterialParameters = {}) =>
-    surfaceMaterial(id ? catalogue.look(id) : undefined, fallback, extra);
-  const box = (w: number, h: number, d: number, material: THREE.Material | THREE.Material[], id: string) => {
-    const mesh = new THREE.Mesh(metreUVs(new THREE.BoxGeometry(w, h, d)), material);
-    mesh.userData.objectId = id;
-    return mesh;
+  const mat: MatFn = (slot, id, kind, extra = {}) => surfaceMaterial(catalogue.look(id ?? catalogue.fallback(slot, kind)), LOADING, extra);
+  const finish = (f: keyof typeof FINISHES) => new THREE.MeshStandardMaterial(FINISHES[f]);
+  /** Meshes of `parts` in a frame at `origin` turned `rotationY`, `body` parts drawn with `body` and tagged with its slot. */
+  const solid = (parts: Part[], origin: THREE.Vector3, rotationY: number, id: string, slot: SurfaceSlot, body: THREE.Material) => {
+    const g = new THREE.Group();
+    g.position.copy(origin);
+    g.rotation.y = rotationY;
+    for (const p of parts) {
+      const own = p.finish === "body";
+      g.add(tag(partMesh(p, own ? body : finish(p.finish as keyof typeof FINISHES)), id, own ? slot : undefined));
+    }
+    group.add(g);
   };
 
   const trims = wallTrims(house.walls);
   for (const wall of house.walls) {
-    group.add(buildWall(wall, trims.get(wall.id)!, house.openings.filter((o) => o.wallId === wall.id), elevation(wall.levelId), mat, box));
+    group.add(buildWall(wall, trims.get(wall.id)!, house.openings.filter((o) => o.wallId === wall.id), elevation(wall.levelId), mat, finish));
   }
 
   for (const room of house.rooms) {
     const poly = roomPolygon(house, room);
     if (!poly) continue;
     const shape = new THREE.Shape(poly.map((p) => new THREE.Vector2(p.x, -p.z)));
-    const floor = new THREE.Mesh(metreUVs(new THREE.ShapeGeometry(shape)), mat(room.floorMaterial, COLORS.floor, { side: THREE.DoubleSide }));
+    const floor = new THREE.Mesh(metreUVs(new THREE.ShapeGeometry(shape)), mat("roomFloor", room.floorMaterial, undefined, { side: THREE.DoubleSide }));
     floor.rotation.x = -Math.PI / 2;
     floor.position.y = elevation(room.levelId) + 0.02;
-    floor.userData.objectId = room.id;
-    group.add(floor);
+    group.add(tag(floor, room.id, "roomFloor"));
+    if (options.plan) continue;
+    // Drawn from below only, so looking down into a house without its roof still shows the rooms.
+    const ceiling = new THREE.Mesh(metreUVs(new THREE.ShapeGeometry(shape)), mat("roomCeiling", room.ceilingMaterial, undefined, { side: THREE.BackSide }));
+    ceiling.rotation.x = -Math.PI / 2;
+    ceiling.position.y = elevation(room.levelId) + ceilingHeight(house, room) - 0.01;
+    group.add(tag(ceiling, room.id, "roomCeiling"));
   }
 
-  for (const roof of house.roofs) {
-    const mesh = buildRoof(house, roof.levelId, roof.shape, roof.pitch, roof.overhang, mat(roof.material, COLORS.roof, { side: THREE.DoubleSide }));
-    if (!mesh) continue;
-    mesh.userData.objectId = roof.id;
-    group.add(mesh);
+  const roof = house.roofs[0];
+  for (const r of options.plan ? [] : house.roofs) {
+    const s = roofSolid(house, r);
+    if (!s) continue;
+    const material = mat("roof", r.material, undefined, { side: THREE.DoubleSide, ...(options.ghostRoof ? { transparent: true, opacity: 0.18, depthWrite: false } : {}) });
+    let geometry: THREE.BufferGeometry;
+    if (s.shape === "flat") geometry = new THREE.BoxGeometry(...s.size).translate(...s.center);
+    else {
+      geometry = new THREE.BufferGeometry();
+      geometry.setAttribute("position", new THREE.Float32BufferAttribute(s.triangles.flat(2), 3));
+      geometry.computeVertexNormals();
+    }
+    group.add(tag(new THREE.Mesh(metreUVs(geometry), material), r.id, "roof"));
+  }
+  const eaves = roof && !options.plan ? roofFootprint(house, roof.levelId, roof.overhang) : null;
+  if (eaves) {
+    for (const c of house.chimneys) {
+      solid(chimneyParts(c), new THREE.Vector3(c.position.x, eaves.base, c.position.z), 0, c.id, "chimney", mat("chimney", c.material));
+    }
   }
 
   for (const stair of house.stairs) {
@@ -64,11 +131,12 @@ export function buildHouse(house: House, catalogue: MaterialCatalogue): THREE.Gr
     const g = new THREE.Group();
     g.position.set(stair.position.x, elevation(stair.fromLevelId), stair.position.z);
     g.rotation.y = stair.rotation * DEG;
+    const material = mat("stair", stair.material);
     for (let i = 0; i < steps; i++) {
       const h = (rise / steps) * (i + 1);
-      const step = box(stair.width, h, tread, mat(stair.material, COLORS.stair), stair.id);
+      const step = new THREE.Mesh(metreUVs(new THREE.BoxGeometry(stair.width, h, tread)), material);
       step.position.set(0, h / 2, tread * (i + 0.5));
-      g.add(step);
+      g.add(tag(step, stair.id, "stair"));
     }
     group.add(g);
   }
@@ -76,105 +144,97 @@ export function buildHouse(house: House, catalogue: MaterialCatalogue): THREE.Gr
   const rooms = new Map(house.rooms.map((r) => [r.id, r]));
   for (const f of house.fixtures) {
     const room = rooms.get(f.roomId);
-    const translucent = f.kind === "shower" ? { transparent: true, opacity: 0.5 } : {};
-    const mesh = box(f.size.width, f.size.height, f.size.depth, mat(f.material, COLORS[f.kind], translucent), f.id);
-    mesh.position.set(f.position.x, (room ? elevation(room.levelId) : 0) + f.size.height / 2, f.position.z);
-    mesh.rotation.y = f.rotation * DEG;
-    group.add(mesh);
+    const origin = new THREE.Vector3(f.position.x, room ? elevation(room.levelId) : 0, f.position.z);
+    solid(fixtureParts(f), origin, f.rotation * DEG, f.id, "fixture", mat("fixture", f.material, f.kind));
+  }
+  for (const c of house.columns) {
+    solid(columnParts(c), new THREE.Vector3(c.position.x, elevation(c.levelId), c.position.z), 0, c.id, "column", mat("column", c.material));
+  }
+  for (const r of house.railings) {
+    const origin = new THREE.Vector3(r.start.x, elevation(r.levelId), r.start.z);
+    solid(railingParts(r), origin, Math.atan2(-(r.end.z - r.start.z), r.end.x - r.start.x), r.id, "railing", mat("railing", r.material, r.kind));
   }
 
   return group;
 }
 
-type MatFn = (id: string | undefined, fallback: string, extra?: THREE.MeshStandardMaterialParameters) => THREE.Material;
-type BoxFn = (w: number, h: number, d: number, m: THREE.Material | THREE.Material[], id: string) => THREE.Mesh;
-
-/** A wall in its own frame (x along the wall, z towards its right side), split around its openings; its end pieces are cut to `trim`. */
-function buildWall(wall: Wall, trim: WallTrim, openings: Opening[], y: number, mat: MatFn, box: BoxFn): THREE.Group {
+/**
+ * A wall in its own frame (x along the wall, z towards its right side), cut around its openings. Each
+ * piece is two leaves, the left one in the left material and the right one in the right material, so
+ * the reveals of an opening, the wall ends and its top show each side's own finish. End pieces are cut to `trim`.
+ */
+function buildWall(wall: Wall, trim: WallTrim, openings: Opening[], y: number, mat: MatFn, finish: (f: keyof typeof FINISHES) => THREE.Material): THREE.Group {
   const dx = wall.end.x - wall.start.x;
   const dz = wall.end.z - wall.start.z;
   const length = Math.hypot(dx, dz);
+  const half = wall.thickness / 2;
   const g = new THREE.Group();
   g.position.set(wall.start.x, y, wall.start.z);
   g.rotation.y = Math.atan2(-dz, dx);
 
-  const left = mat(wall.materials.left, COLORS.wall);
-  const right = mat(wall.materials.right, COLORS.wall);
-  // Face order as BoxGeometry's: +x, -x, +y, -y, +z (right side), -z (left side).
-  const faces = [left, left, left, left, right, left];
+  const left = mat("wallLeft", wall.materials.left);
+  const right = mat("wallRight", wall.materials.right);
   const piece = (a: number, b: number, y0: number, y1: number) => {
     const [l0, r0] = a === 0 ? trim.start : [a, a];
     const [l1, r1] = b === length ? [length - trim.end[0], length - trim.end[1]] : [b, b];
     if (Math.min(l1 - l0, r1 - r0) < 1e-3 || y1 - y0 < 1e-3) return;
-    const m = new THREE.Mesh(metreUVs(prism(l0, l1, r0, r1, y0, y1, wall.thickness / 2)), faces);
-    m.userData.objectId = wall.id;
-    g.add(m);
+    // The cut between the leaves follows the mitre: halfway between the two faces.
+    const [m0, m1] = [(l0 + r0) / 2, (l1 + r1) / 2];
+    g.add(tag(new THREE.Mesh(metreUVs(prism(l0, l1, m0, m1, y0, y1, -half, 0, "right")), left), wall.id, "wallLeft"));
+    g.add(tag(new THREE.Mesh(metreUVs(prism(m0, m1, r0, r1, y0, y1, 0, half, "left")), right), wall.id, "wallRight"));
   };
 
   let cursor = 0;
   for (const o of [...openings].sort((a, b) => a.offset - b.offset)) {
     const bottom = o.kind === "window" ? o.sill : 0;
-    const top = bottom + o.height;
     piece(cursor, o.offset, 0, wall.height);
     piece(o.offset, o.offset + o.width, 0, bottom);
-    piece(o.offset, o.offset + o.width, top, wall.height);
+    piece(o.offset, o.offset + o.width, bottom + o.height, wall.height);
     cursor = o.offset + o.width;
 
-    const depth = wall.thickness + 0.04;
-    const bar = 0.06;
-    const frame = mat(o.materials.frame, COLORS.frame);
-    const cx = o.offset + o.width / 2;
-    const bars: [number, number, number, number][] = [
-      [o.offset + bar / 2, bottom + o.height / 2, bar, o.height],
-      [o.offset + o.width - bar / 2, bottom + o.height / 2, bar, o.height],
-      [cx, top - bar / 2, o.width, bar],
-    ];
-    if (o.kind === "window") bars.push([cx, bottom + bar / 2, o.width, bar]);
-    for (const [x, by, w, h] of bars) {
-      const b = box(w, h, depth, frame, o.id);
-      b.position.set(x, by, 0);
-      g.add(b);
+    const solids = openingSolids(o, wall.thickness);
+    const frame = mat("openingFrame", o.materials.frame);
+    for (const p of solids.parts) {
+      const framed = p.finish === "frame";
+      g.add(tag(partMesh(p, framed ? frame : finish("glass")), o.id, framed ? "openingFrame" : undefined));
     }
-    const fill =
-      o.kind === "door"
-        ? box(o.width - 2 * bar, o.height - bar, 0.05, mat(o.materials.leaf, COLORS.leaf), o.id)
-        : box(o.width - 2 * bar, o.height - 2 * bar, 0.02, mat(undefined, COLORS.glass, { transparent: true, opacity: 0.45 }), o.id);
-    fill.position.set(cx, o.kind === "door" ? (o.height - bar) / 2 : bottom + o.height / 2, 0);
-    g.add(fill);
+    if (solids.leaf && o.kind === "door") {
+      const { size, hinge, dir, openSign } = solids.leaf;
+      // Drawn ajar: a closed leaf filling its frame reads as a panel painted on the wall.
+      const pivot = new THREE.Group();
+      pivot.position.set(hinge.x, 0, hinge.z);
+      pivot.rotation.y = openSign * DESIGN_DOOR_ANGLE * DEG;
+      const leaf = new THREE.Mesh(metreUVs(new THREE.BoxGeometry(...size)), mat("doorLeaf", o.materials.leaf));
+      leaf.position.set((dir * size[0]) / 2, size[1] / 2, 0);
+      pivot.add(tag(leaf, o.id, "doorLeaf"));
+      g.add(pivot);
+    }
   }
   piece(cursor, length, 0, wall.height);
   return g;
 }
 
-/** A wall piece whose left face (z = -half) runs from l0 to l1 and right face (z = +half) from r0 to r1, with BoxGeometry's face groups. */
-function prism(l0: number, l1: number, r0: number, r1: number, y0: number, y1: number, half: number): THREE.BufferGeometry {
-  const v = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z);
-  const [L0, L1, R0, R1] = [v(l0, 0, -half), v(l1, 0, -half), v(r0, 0, half), v(r1, 0, half)];
+/**
+ * A wall leaf between z = zl, where it runs from l0 to l1, and z = zr, where it runs from r0 to r1.
+ * `omit` leaves out the face the other leaf of the wall covers.
+ */
+function prism(l0: number, l1: number, r0: number, r1: number, y0: number, y1: number, zl: number, zr: number, omit: "left" | "right"): THREE.BufferGeometry {
+  const v = (x: number, z: number) => new THREE.Vector3(x, 0, z);
+  const [L0, L1, R0, R1] = [v(l0, zl), v(l1, zl), v(r0, zr), v(r1, zr)];
   const up = (p: THREE.Vector3) => p.clone().setY(y1);
   const low = (p: THREE.Vector3) => p.clone().setY(y0);
-  const quads = [
-    [L1, R1],
-    [R0, L0],
-    null,
-    null,
-    [R1, R0],
-    [L0, L1],
-  ].map((side, i) => {
-    if (side) return [low(side[0]!), low(side[1]!), up(side[1]!), up(side[0]!)];
-    const at = i === 2 ? up : low;
-    return [at(L0), at(L1), at(R1), at(R0)];
-  });
-  const centre = v((l0 + l1 + r0 + r1) / 4, (y0 + y1) / 2, 0);
+  const side = (a: THREE.Vector3, b: THREE.Vector3) => [low(a), low(b), up(b), up(a)];
+  const quads = [side(L1, R1), side(R0, L0), [up(L0), up(L1), up(R1), up(R0)], [low(L0), low(L1), low(R1), low(R0)]];
+  if (omit !== "right") quads.push(side(R1, R0));
+  if (omit !== "left") quads.push(side(L0, L1));
+  const centre = new THREE.Vector3((l0 + l1 + r0 + r1) / 4, (y0 + y1) / 2, (zl + zr) / 2);
   const position: number[] = [];
-  const geometry = new THREE.BufferGeometry();
-  quads.forEach((q, i) => {
-    const [a, b, c, d] = q as [THREE.Vector3, THREE.Vector3, THREE.Vector3, THREE.Vector3];
+  for (const [a, b, c, d] of quads as [THREE.Vector3, THREE.Vector3, THREE.Vector3, THREE.Vector3][]) {
     const normal = b.clone().sub(a).cross(c.clone().sub(a));
     const outward = a.clone().add(c).multiplyScalar(0.5).sub(centre);
-    const tris = normal.dot(outward) >= 0 ? [a, b, c, a, c, d] : [a, c, b, a, d, c];
-    geometry.addGroup(position.length / 3, 6, i);
-    for (const p of tris) position.push(p.x, p.y, p.z);
-  });
+    for (const p of normal.dot(outward) >= 0 ? [a, b, c, a, c, d] : [a, c, b, a, d, c]) position.push(p.x, p.y, p.z);
+  }
+  const geometry = new THREE.BufferGeometry();
   geometry.setAttribute("position", new THREE.Float32BufferAttribute(position, 3));
   geometry.computeVertexNormals();
   return geometry;
@@ -283,45 +343,6 @@ function neighbour(self: Arm, arms: Arm[], m: Point2): Arm {
   return arms.reduce((best, a) => (turn(a) < turn(best) ? a : best));
 }
 
-/** A flat slab or a gable over the bounding box of the roof level's walls, ridge along the longer side. */
-function buildRoof(house: House, levelId: string, shape: string, pitch: number, overhang: number, material: THREE.Material): THREE.Mesh | null {
-  const level = house.levels.find((l) => l.id === levelId);
-  const own = house.walls.filter((w) => w.levelId === levelId);
-  const walls = own.length ? own : house.walls;
-  if (!level || walls.length === 0) return null;
-  const pad = Math.max(...walls.map((w) => w.thickness)) / 2 + overhang;
-  const xs = walls.flatMap((w) => [w.start.x, w.end.x]);
-  const zs = walls.flatMap((w) => [w.start.z, w.end.z]);
-  const [x0, x1, z0, z1] = [Math.min(...xs) - pad, Math.max(...xs) + pad, Math.min(...zs) - pad, Math.max(...zs) + pad];
-  const base = level.elevation + (own.length ? Math.max(...own.map((w) => w.height)) : level.height);
-
-  if (shape === "flat") {
-    const slab = new THREE.Mesh(metreUVs(new THREE.BoxGeometry(x1 - x0, 0.15, z1 - z0)), material);
-    slab.position.set((x0 + x1) / 2, base + 0.075, (z0 + z1) / 2);
-    return slab;
-  }
-  // a = along the ridge, b = across it.
-  const alongX = x1 - x0 >= z1 - z0;
-  const [a0, a1, b0, b1] = alongX ? [x0, x1, z0, z1] : [z0, z1, x0, x1];
-  const bc = (b0 + b1) / 2;
-  const rise = ((b1 - b0) / 2) * Math.tan(pitch * DEG);
-  const v = (a: number, y: number, b: number) => (alongX ? [a, y, b] : [b, y, a]);
-  const top = base + rise;
-  const tris = [
-    [v(a0, base, b0), v(a1, base, b0), v(a1, top, bc)],
-    [v(a0, base, b0), v(a1, top, bc), v(a0, top, bc)],
-    [v(a0, base, b1), v(a1, top, bc), v(a1, base, b1)],
-    [v(a0, base, b1), v(a0, top, bc), v(a1, top, bc)],
-    [v(a0, base, b0), v(a0, top, bc), v(a0, base, b1)],
-    [v(a1, base, b0), v(a1, base, b1), v(a1, top, bc)],
-  ];
-  const geometry = new THREE.BufferGeometry();
-  geometry.setAttribute("position", new THREE.Float32BufferAttribute(tris.flat(2), 3));
-  geometry.computeVertexNormals();
-  metreUVs(geometry);
-  return new THREE.Mesh(geometry, material);
-}
-
 /** Frees every geometry and material under `root`. */
 export function disposeTree(root: THREE.Object3D): void {
   root.traverse((o) => {
@@ -331,13 +352,21 @@ export function disposeTree(root: THREE.Object3D): void {
   });
 }
 
-/** Tints every mesh drawing `id`. Materials are per mesh, so nothing else changes colour. */
-export function highlight(root: THREE.Object3D, id: string | null): void {
+
+export interface Highlight {
+  id: string;
+  /** One surface of the object; without it the whole object lights up. */
+  slot?: SurfaceSlot;
+}
+
+/** Tints the meshes drawing `target`, its picked surface strongest. Materials are per mesh, so nothing else changes colour. */
+export function highlight(root: THREE.Object3D, target: Highlight | null, tone = 0x2a5cff): void {
   root.traverse((o) => {
     if (!(o instanceof THREE.Mesh)) return;
-    const on = id !== null && o.userData.objectId === id;
+    const on = target !== null && o.userData.objectId === target.id;
+    const strength = !on ? 0 : !target.slot || o.userData.slot === target.slot ? 0.45 : 0.1;
     for (const m of Array.isArray(o.material) ? o.material : [o.material]) {
-      if (m instanceof THREE.MeshStandardMaterial) m.emissive.setHex(on ? 0x2a5cff : 0x000000).multiplyScalar(on ? 0.45 : 1);
+      if (m instanceof THREE.MeshStandardMaterial) m.emissive.setHex(strength ? tone : 0x000000).multiplyScalar(strength || 1);
     }
   });
 }

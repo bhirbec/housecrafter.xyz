@@ -39,6 +39,6 @@ export default defineConfig({
   // packages/agent and packages/walk have no node_modules of their own: their imports resolve to
   // web's copies. marble3 ships three 0.163 for itself; it shares web's so the walk has one Three.
   resolve: { dedupe: ["@housecrafter/domain", "@housecrafter/textures", "marble3", "three"] },
-  // The agent calls the API at /api; locally that is api/ on its default port (api/README.md).
-  server: { port: 5173, proxy: { "/api": "http://127.0.0.1:8787" } },
+  // The agent calls the API at /api; locally that is api/ on its default port (api/README.md), or HOUSECRAFTER_API for a second instance.
+  server: { port: 5173, proxy: { "/api": process.env.HOUSECRAFTER_API ?? "http://127.0.0.1:8787" } },
 });
