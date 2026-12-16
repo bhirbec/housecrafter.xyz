@@ -2,7 +2,7 @@ import { useEffect, useRef } from "react";
 import * as THREE from "three";
 
 const SKY = 0x87ceeb;
-const GROUND = 0x4f9a3c;
+const GROUND = 0x6abf4b;
 
 /** Full-size Three.js canvas: blue sky and a flat green ground, the stage the house will stand on. */
 export function Viewport() {
@@ -16,17 +16,17 @@ export function Viewport() {
 
     const scene = new THREE.Scene();
     scene.background = new THREE.Color(SKY);
-    scene.add(new THREE.HemisphereLight(0xffffff, 0x445533, 1.2));
+    scene.add(new THREE.HemisphereLight(0xffffff, 0x445533, 2));
 
-    const groundGeometry = new THREE.PlaneGeometry(200, 200);
+    const groundGeometry = new THREE.PlaneGeometry(4000, 4000);
     const groundMaterial = new THREE.MeshLambertMaterial({ color: GROUND });
     const ground = new THREE.Mesh(groundGeometry, groundMaterial);
     ground.rotation.x = -Math.PI / 2;
     scene.add(ground);
 
-    const camera = new THREE.PerspectiveCamera(50, 1, 0.1, 1000);
-    camera.position.set(12, 8, 12);
-    camera.lookAt(0, 0, 0);
+    const camera = new THREE.PerspectiveCamera(50, 1, 0.1, 5000);
+    camera.position.set(12, 5, 12);
+    camera.lookAt(0, 2, 0);
 
     const resize = () => {
       const { clientWidth: w, clientHeight: h } = el;
