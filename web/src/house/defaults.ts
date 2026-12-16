@@ -34,8 +34,8 @@ function facesRoom(house: House, wall: Wall, side: "left" | "right"): boolean {
 
 /**
  * The `apply_material` inputs that give surfaces created between `before` and `after` their starting
- * material: plaster on wall sides facing a room, brick outdoors, wood floors, roof tiles. A new
- * room also turns its walls' inner sides that still carry the façade default to plaster.
+ * material: plaster on wall sides facing a room, brick outdoors, wood floors, doors and frames, roof
+ * tiles. A new room also turns its walls' inner sides that still carry the façade default to plaster.
  */
 export function defaultMaterials(before: House, after: House, catalogue: MaterialCatalogue): MaterialInput[] {
   const out: MaterialInput[] = [];
@@ -70,5 +70,9 @@ export function defaultMaterials(before: House, after: House, catalogue: Materia
   }
   for (const roof of fresh(after.roofs, before.roofs)) add(roof.id, "roof", roof.material);
   for (const stair of fresh(after.stairs, before.stairs)) add(stair.id, "stair", stair.material);
+  for (const o of fresh(after.openings, before.openings)) {
+    add(o.id, "openingFrame", o.materials.frame);
+    if (o.kind === "door") add(o.id, "doorLeaf", o.materials.leaf);
+  }
   return out;
 }

@@ -67,8 +67,8 @@ const PREFERRED: Record<DefaultSurface, string[]> = {
   facade: ["Bricks105"],
   roof: ["RoofingTiles014A"],
   stair: ["WoodFloor043"],
-  openingFrame: [],
-  doorLeaf: [],
+  openingFrame: ["Wood095"],
+  doorLeaf: ["Wood049"],
   fixture: [],
 };
 
