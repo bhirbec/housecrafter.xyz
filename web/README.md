@@ -50,10 +50,11 @@ Routing happens in the browser, so **every client route must fall back to `index
 - The texture JPEGs are served at `/textures` by a plugin in `vite.config.ts` in dev, and copied to `dist/textures` by `npm run build`.
 - New walls, rooms, roofs and stairs get starting materials through `apply_material`, in the same undo step as the add: brick outdoors, white plaster on wall sides facing a room and on ceilings, oak floors and stairs, ash frames and oak door leaves, clay pantile roofs (`src/house/defaults.ts`).
 - Agent tab: a request typed in the tab runs `@housecrafter/agent`'s turn (`src/agent/`): each round is a `POST /api/agent` with the Clerk session token (`getToken()`), and each tool call the model returns runs through the store's `apply`, so it is drawn, saved and undoable like an Objects-tab edit (one undo step per edit). The tab lists every applied edit, refusals as `code message`, and the agent's answer; Stop aborts the request and keeps the edits made so far.
+- Play (`src/walk/`): ▶ Play takes a snapshot of the house and shows its ground-floor plan. Hover shows a ghost character, click drops it; spots within 0.3 m of a wall, fixture or stair are refused with a short reason (`placement.ts`). The suggestion is 1.5 m outside the first door that leads outdoors, facing it. The walk (`@housecrafter/walk`, loaded on demand) starts there with the faced door open; Esc with the mouse free, or Exit, disposes it and returns to the editor.
 
 ## Not done yet
 
-- Walk-through, redo, server-side saving.
+- Redo, server-side saving.
 - Deployment and the production Clerk instance.
 
 Clerk comes from `@clerk/react`, the current name of the deprecated `@clerk/clerk-react`.

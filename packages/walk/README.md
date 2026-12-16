@@ -22,7 +22,7 @@ walk.dispose();
 
 - `container` — an element with `position: relative` (or absolute); the game element fills it. Marble3 sizes its canvas to the window.
 - `house` — a valid domain `House` (use `deserialize`).
-- `options.textureBaseUrl` — where the textures package's `assets/` is served (`textureUrl(base, path)`); `walkSpeed` (m/s, default 3), `reach` (how far E reaches a door, default 2 m), `onDoorToggle(doorId, open)`.
+- `options.textureBaseUrl` — where the textures package's `assets/` is served (`textureUrl(base, path)`); `walkSpeed` (m/s, default 3), `reach` (how far E reaches a door, default 2 m), `onDoorToggle(doorId, open)`, `spawn` (`{ position: { x, z }, lookAt?: { x, z } }`, where the feet start and what they face; default the first room's middle facing the first door) and `eyeHeight` (default 1.6 m).
 
 The handle has `fps` and `player` (Marble3 objects), `doors` (`{ id, open, setOpen(open) }`), `toggleNearestDoor()`, `position()` (the player's feet), `teleport({ x, y?, z })`, `steer(dir | null)` (walks without pointer lock, for tests and scripted tours) and `dispose()`, which removes listeners and calls `disposeGame`.
 
@@ -40,7 +40,6 @@ Click the view to capture the mouse, then WASD or arrows to walk, mouse to look,
 
 ## Not done
 
-- Not mounted in `web/` yet (separate integration ticket); the web app has to serve the textures package's `assets/`.
 - No ceilings (the roof is seen from inside); no roof collider.
 - Doors snap open and shut, no animation, and an open leaf does not collide.
 - A stair steeper than about 37° (Marble3's walkable limit) cannot be climbed, and upper floors have no stairwell cut-out, so an upper slab over a stair blocks it.

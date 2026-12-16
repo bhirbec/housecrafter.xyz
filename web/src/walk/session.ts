@@ -1,13 +1,20 @@
 import type { House } from "@housecrafter/domain";
 import { TEXTURE_BASE } from "../house/materials";
+import type { Spot } from "./placement";
 
 /** What the app uses of `@housecrafter/walk`'s handle. */
 export interface WalkMount {
   dispose(): void;
+  doors: { id: string; setOpen(open: boolean): boolean }[];
   fps: { renderer: { forceContextLoss(): void; domElement: { remove(): void } } };
 }
 
-export type MountWalk = (container: HTMLElement, house: House, options: { textureBaseUrl: string }) => WalkMount;
+export interface MountOptions {
+  textureBaseUrl: string;
+  spawn?: { position: { x: number; z: number }; lookAt: { x: number; z: number } };
+}
+
+export type MountWalk = (container: HTMLElement, house: House, options: MountOptions) => WalkMount;
 
 /** Walk mode needs walls to collide with and a floor plan to spawn in. */
 export function canWalk(house: House): boolean {
@@ -36,12 +43,16 @@ export function createWalkSession(load: () => Promise<MountWalk>) {
     w.fps.renderer.domElement.remove();
   }
 
-  async function start(container: HTMLElement, house: House): Promise<boolean> {
+  /** Mounts the walk; at `spot` with its door open when given. */
+  async function start(container: HTMLElement, house: House, spot?: Spot): Promise<boolean> {
     stop();
     const mine = run;
     const mount = await load();
     if (mine !== run) return false;
-    walk = mount(container, house, { textureBaseUrl: TEXTURE_BASE });
+    const options: MountOptions = { textureBaseUrl: TEXTURE_BASE };
+    if (spot) options.spawn = { position: { x: spot.x, z: spot.z }, lookAt: spot.lookAt };
+    walk = mount(container, house, options);
+    if (spot?.doorId) walk.doors.find((d) => d.id === spot.doorId)?.setOpen(true);
     return true;
   }
 
