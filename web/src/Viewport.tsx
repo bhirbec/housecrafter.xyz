@@ -4,6 +4,7 @@ import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import type { House } from "@housecrafter/domain";
 import type { MaterialCatalogue } from "./house/materials";
 import { buildHouse, disposeTree, highlight } from "./scene/buildHouse";
+import { disposeTextures, onTextureLoad } from "./scene/surfaces";
 
 const SKY = 0x87ceeb;
 const GROUND = 0x6abf4b;
@@ -68,6 +69,7 @@ export function Viewport({ house, catalogue, selectedId, onSelect }: Props) {
       },
     };
     stage.current = s;
+    onTextureLoad(s.render);
     controls.addEventListener("change", s.render);
 
     // A click is a press and release that barely moved; anything longer is an orbit drag.
@@ -101,6 +103,8 @@ export function Viewport({ house, catalogue, selectedId, onSelect }: Props) {
       observer.disconnect();
       controls.dispose();
       if (s.house) disposeTree(s.house);
+      onTextureLoad(() => {});
+      disposeTextures();
       stage.current = null;
       groundGeometry.dispose();
       groundMaterial.dispose();

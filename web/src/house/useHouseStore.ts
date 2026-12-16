@@ -10,11 +10,15 @@ import {
   type House,
 } from "@housecrafter/domain";
 import { houseStorageKey } from "../storage";
+import { defaultMaterials } from "./defaults";
 import type { MaterialCatalogue } from "./materials";
 
 export interface HouseStore {
   house: House;
-  /** Runs one registry action; on success it is one undo step and the house is saved. */
+  /**
+   * Runs one registry action, then `apply_material` for the starting materials of any surface it
+   * created; together they are one undo step, and on success the house is saved.
+   */
   apply(name: string, input: unknown): ActionResult;
   undo(): void;
   canUndo: boolean;
@@ -48,11 +52,16 @@ export function useHouseStore(userId: string, catalogue: MaterialCatalogue): Hou
 
   const apply = useCallback(
     (name: string, input: unknown) => {
-      const result = history.apply(name, input);
+      const before = history.state;
+      const result = history.group(() => {
+        const r = history.apply(name, input);
+        if (r.ok) for (const m of defaultMaterials(before, history.state, catalogue)) history.apply("apply_material", m);
+        return r;
+      });
       if (result.ok) commit(history.state);
       return result;
     },
-    [history, commit],
+    [history, commit, catalogue],
   );
 
   const undo = useCallback(() => {

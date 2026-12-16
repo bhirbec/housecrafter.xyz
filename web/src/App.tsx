@@ -2,6 +2,7 @@ import { lazy, Suspense, type ReactNode } from "react";
 import { ClerkProvider, Show, SignIn, SignOutButton, SignUp } from "@clerk/react";
 import { Link, NavLink, Route, Routes, useNavigate } from "react-router-dom";
 import { clerkPublishableKey } from "./clerk";
+import { Credits } from "./pages/Credits";
 import { Landing } from "./pages/Landing";
 
 const Workspace = lazy(() => import("./pages/Workspace").then((m) => ({ default: m.Workspace })));
@@ -12,6 +13,7 @@ export function App() {
       <Shell auth={null}>
         <Routes>
           <Route path="/" element={<Landing />} />
+          <Route path="/credits" element={<Credits />} />
           <Route path="*" element={<NotConfigured />} />
         </Routes>
       </Shell>
@@ -44,6 +46,7 @@ function ClerkApp({ publishableKey }: { publishableKey: string }) {
       >
         <Routes>
           <Route path="/" element={<Landing />} />
+          <Route path="/credits" element={<Credits />} />
           <Route
             path="/app"
             element={
@@ -71,6 +74,7 @@ function Shell({ auth, children }: { auth: ReactNode; children: ReactNode }) {
         <nav className="nav">
           <NavLink to="/" end>Home</NavLink>
           <NavLink to="/app">App</NavLink>
+          <NavLink to="/credits">Credits</NavLink>
         </nav>
         <div className="header-auth">{auth}</div>
       </header>
