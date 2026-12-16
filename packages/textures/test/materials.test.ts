@@ -1,4 +1,4 @@
-import { existsSync, readdirSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { createMaterialRegistry, SURFACE_SLOTS, checkMaterial } from '@housecrafter/domain';
 import { describe, expect, it } from 'vitest';
@@ -7,8 +7,8 @@ import { MATERIALS } from '../src/index.ts';
 const root = fileURLToPath(new URL('..', import.meta.url));
 
 describe('texture manifest', () => {
-  it('ships about twenty materials covering the house', () => {
-    expect(MATERIALS.length).toBeGreaterThanOrEqual(18);
+  it('ships about forty materials covering the house', () => {
+    expect(MATERIALS.length).toBeGreaterThanOrEqual(40);
     const categories = new Set(MATERIALS.map((m) => m.category));
     for (const c of ['roof', 'woodFloor', 'tile', 'carpet', 'interiorWall', 'facade']) expect(categories).toContain(c);
   });
@@ -34,8 +34,25 @@ describe('texture manifest', () => {
     }
   });
 
-  it('ships no asset folder the manifest does not use', () => {
+  it('ships no asset folder or map the manifest does not use', () => {
     expect(readdirSync(`${root}/assets`).sort()).toEqual(MATERIALS.map((m) => m.id).sort());
+    for (const m of MATERIALS) {
+      const onDisk = readdirSync(`${root}/assets/${m.id}`).sort();
+      expect(onDisk, m.id).toEqual(Object.values(m.maps).map((p) => p.split('/').pop()).sort());
+    }
+  });
+
+  it('keeps each material under 1.5 MB of maps', () => {
+    for (const m of MATERIALS) {
+      const bytes = Object.values(m.maps).reduce((sum, p) => sum + statSync(`${root}/${p}`).size, 0);
+      expect(bytes, m.id).toBeLessThan(1.5 * 1024 * 1024);
+    }
+  });
+
+  it('credits every material in CREDITS.md', () => {
+    const credits = readFileSync(`${root}/CREDITS.md`, 'utf8');
+    for (const m of MATERIALS) expect(credits, m.id).toContain(`| ${m.credit.url} | CC0 1.0 |`);
+    expect(credits.match(/\| https:\/\/ambientcg\.com\/a\//g)?.length).toBe(MATERIALS.length);
   });
 
   it('plugs into the domain material registry', () => {
