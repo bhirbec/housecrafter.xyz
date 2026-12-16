@@ -4,6 +4,7 @@ import { Link, NavLink, Route, Routes, useNavigate } from "react-router-dom";
 import { clerkPublishableKey } from "./clerk";
 import { Credits } from "./pages/Credits";
 import { Landing } from "./pages/Landing";
+import { Privacy, Terms } from "./pages/Legal";
 
 const Workspace = lazy(() => import("./pages/Workspace").then((m) => ({ default: m.Workspace })));
 
@@ -14,7 +15,12 @@ export function App() {
         <Routes>
           <Route path="/" element={<Landing />} />
           <Route path="/credits" element={<Credits />} />
-          <Route path="*" element={<NotConfigured />} />
+          <Route path="/privacy" element={<Privacy />} />
+          <Route path="/terms" element={<Terms />} />
+          <Route path="/app" element={<NotConfigured />} />
+          <Route path="/sign-in/*" element={<NotConfigured />} />
+          <Route path="/sign-up/*" element={<NotConfigured />} />
+          <Route path="*" element={<NotFound />} />
         </Routes>
       </Shell>
     );
@@ -47,6 +53,8 @@ function ClerkApp({ publishableKey }: { publishableKey: string }) {
         <Routes>
           <Route path="/" element={<Landing />} />
           <Route path="/credits" element={<Credits />} />
+          <Route path="/privacy" element={<Privacy />} />
+          <Route path="/terms" element={<Terms />} />
           <Route
             path="/app"
             element={
@@ -79,6 +87,16 @@ function Shell({ auth, children }: { auth: ReactNode; children: ReactNode }) {
         <div className="header-auth">{auth}</div>
       </header>
       <main className="main">{children}</main>
+      <footer className="footer">
+        <nav className="footer-nav" aria-label="Footer">
+          <Link to="/">Home</Link>
+          <Link to="/app">App</Link>
+          <Link to="/credits">Credits</Link>
+          <Link to="/privacy">Privacy</Link>
+          <Link to="/terms">Terms</Link>
+        </nav>
+        <a className="footer-contact" href="mailto:dev@squad33.ai">dev@squad33.ai</a>
+      </footer>
     </div>
   );
 }
@@ -106,7 +124,8 @@ function NotFound() {
     <div className="centered">
       <div className="notice">
         <h1>Page not found</h1>
-        <p><Link to="/">Back home</Link></p>
+        <p>There is nothing at this address. It may have moved, or the link may be mistyped.</p>
+        <p><Link to="/">Back home</Link> or <Link to="/app">open the app</Link>.</p>
       </div>
     </div>
   );
