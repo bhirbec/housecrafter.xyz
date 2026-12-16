@@ -21,7 +21,7 @@ export interface WallPiece {
   wallId: string;
   levelId: string;
   part: 'run' | 'below' | 'above';
-  /** Along the wall, from its start; runs at the wall's ends reach half a thickness past it to close corners. */
+  /** Along the wall, from its start; runs at the wall's ends reach past it or stop short so joints close without overlapping (`endReach`). */
   from: number;
   to: number;
   /** Above the level's floor. */
@@ -97,11 +97,8 @@ export function wallPieces(house: House): WallPiece[] {
   for (const wall of walls) {
     const frame = wallFrame(wall, elev.get(wall.levelId) ?? 0);
     const len = frame.length;
-    const half = wall.thickness / 2;
-    // Reach half a thickness past an end to fill a corner, but not where a collinear wall carries on:
-    // the overlap there would z-fight with that wall's faces.
-    const startExt = continues(walls, wall, wall.start) ? 0 : half;
-    const endExt = continues(walls, wall, wall.end) ? 0 : half;
+    const startExt = endReach(walls, wall, wall.start);
+    const endExt = endReach(walls, wall, wall.end);
     const add = (part: WallPiece['part'], from: number, to: number, bottom: number, top: number) => {
       if (to - from < MIN_PIECE || top - bottom < MIN_PIECE) return;
       const c = frameToWorld(frame, (from + to) / 2, (bottom + top) / 2);
@@ -123,16 +120,57 @@ export function wallPieces(house: House): WallPiece[] {
   return pieces;
 }
 
-/** True when another wall on the same level ends at `p` and runs straight on from `wall`. */
-function continues(walls: Wall[], wall: Wall, p: Point2): boolean {
+type Dir = { x: number; z: number };
+
+const direction = (w: Wall): Dir => {
+  const len = Math.hypot(w.end.x - w.start.x, w.end.z - w.start.z);
+  return { x: (w.end.x - w.start.x) / len, z: (w.end.z - w.start.z) / len };
+};
+
+/**
+ * How far a wall's end reaches past its end point `p` (negative: stops short of it), so walls meeting
+ * there fill the joint without sharing volume: overlapping boxes' coplanar faces z-fought. A free end
+ * reaches half its thickness; a wall carrying straight on, or passing through `p`, stays whole and the
+ * others stop at its face; at an L one wall fills the corner and the other stops at it.
+ */
+function endReach(walls: Wall[], wall: Wall, p: Point2): number {
   const key = pointKey(p);
-  const dir = { x: wall.end.x - wall.start.x, z: wall.end.z - wall.start.z };
-  return walls.some((w) => {
-    if (w === wall || w.levelId !== wall.levelId) return false;
-    if (pointKey(w.start) !== key && pointKey(w.end) !== key) return false;
-    const d = { x: w.end.x - w.start.x, z: w.end.z - w.start.z };
-    return Math.abs(dir.x * d.z - dir.z * d.x) < 1e-6 * Math.hypot(dir.x, dir.z) * Math.hypot(d.x, d.z);
+  const away = (w: Wall): Dir | null => {
+    const d = direction(w);
+    if (pointKey(w.start) === key) return d;
+    return pointKey(w.end) === key ? { x: -d.x, z: -d.z } : null;
+  };
+  const parallel = (a: Dir, b: Dir) => Math.abs(a.x * b.z - a.z * b.x) < 1e-6;
+  const others = walls.filter((w) => w !== wall && w.levelId === wall.levelId);
+  const across = others.find((w) => !away(w) && segmentDistance(p, w.start, w.end) < 1e-4);
+  if (across) return -across.thickness / 2;
+  const own = away(wall)!;
+  const arms = others.flatMap((w) => {
+    const a = away(w);
+    return a ? [{ wall: w, a }] : [];
   });
+  if (arms.length === 0) return wall.thickness / 2;
+  if (arms.some((x) => parallel(x.a, own))) return 0;
+  const through = arms.filter((x) => arms.some((y) => y !== x && parallel(x.a, y.a)));
+  if (through.length) return -Math.max(...through.map((x) => x.wall.thickness)) / 2;
+  // The filling wall shows its end, drawn with its left material, on the corner's outer side: prefer a wall whose left side is that one.
+  const all = [{ wall, a: own }, ...arms].sort((x, y) => walls.indexOf(x.wall) - walls.indexOf(y.wall));
+  const leftOutside = (x: (typeof all)[number]) => {
+    if (all.length !== 2) return false;
+    const b = all.find((y) => y !== x)!.a;
+    const outer = x.a.x * b.z - x.a.z * b.x > 0 ? { x: x.a.z, z: -x.a.x } : { x: -x.a.z, z: x.a.x };
+    const d = direction(x.wall);
+    return d.z * outer.x - d.x * outer.z > 0;
+  };
+  const fill = all.find(leftOutside) ?? all[0]!;
+  return fill.wall === wall ? Math.max(...arms.map((x) => x.wall.thickness)) / 2 : -fill.wall.thickness / 2;
+}
+
+function segmentDistance(p: Point2, a: Point2, b: Point2): number {
+  const dx = b.x - a.x;
+  const dz = b.z - a.z;
+  const t = Math.max(0, Math.min(1, ((p.x - a.x) * dx + (p.z - a.z) * dz) / (dx * dx + dz * dz)));
+  return Math.hypot(p.x - a.x - t * dx, p.z - a.z - t * dz);
 }
 
 export function doorLayouts(house: House): DoorLayout[] {

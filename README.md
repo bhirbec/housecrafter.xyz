@@ -56,7 +56,7 @@ From the repository root:
 - **Per-account local save**: after every successful edit the house is saved in the browser's `localStorage` under `housecrafter:house:<Clerk user id>`, so each account in a browser has its own house.
 - **Sign-in**: `/app` is gated by Clerk (`@clerk/react`). The Clerk application uses email address + password, no social providers. A manual sign-up test with a fresh address is still to be done by the owner.
 - **Real textures**: 26 ambientCG materials covering every surface slot (walls, floors, ceilings, roofs, door leaves, frames, stairs, fixtures), drawn in the 3D view at their real-world tile size; `/credits` lists each with its source and licence.
-- **Play**: the ▶ Play button in `/app` shows the ground-floor plan; click to drop the character (the suggested spot is just outside the front door, facing it; walls, fixtures and stairs are refused), then walk in first person at 1.6 m eye height through the opened door. Esc twice or Exit returns to the editor with the house unchanged.
+- **Play**: the ▶ Play button in `/app` drops the character straight away about 1.75 m outside the ground floor's outdoor door, facing it (with no such door, in front of the house's +z side, facing it), clear of walls, fixtures and stairs; walk in first person at 1.6 m eye height through the opened door. Esc twice or Exit returns to the editor with the house unchanged.
 - **API**: `/healthz` and Clerk-verified `/api/me` (`api/`), with tests.
 
 ## Not done yet

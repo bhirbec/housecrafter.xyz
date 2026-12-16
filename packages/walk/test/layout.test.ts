@@ -16,8 +16,8 @@ describe('collider layout', () => {
     const door = house.openings.find((o) => o.id === 'opening_1')!;
     const runs = pieces.filter((p) => p.part === 'run');
     expect(runs.map((p) => [p.from, p.to])).toEqual([
-      [-0.06, 1.5],
-      [2.4, 4.06],
+      [0.1, 1.5],
+      [2.4, 3.9],
     ]);
     expect(pieces.some((p) => p.part === 'below')).toBe(false);
     const lintel = pieces.find((p) => p.part === 'above')!;
@@ -46,15 +46,17 @@ describe('collider layout', () => {
     expect(wallPieces(doubled)).toHaveLength(wallPieces(house).length);
   });
 
-  it('closes corners but does not overlap a wall that carries straight on', () => {
+  it('closes corners without overlapping: one wall fills an L, a wall carrying straight on stays whole', () => {
     const [run] = piecesOf(house, 'wall_1');
     expect([run!.from, run!.to]).toEqual([-0.1, 4]);
+    // wall_6 ends where wall_1 starts: it stops at wall_1's face instead of reaching into the corner too.
+    expect(piecesOf(house, 'wall_6').at(-1)!.to).toBeCloseTo(3.9);
   });
 
   it('places solid pieces on the wall centre line, turned along it', () => {
     const run = piecesOf(house, 'wall_7')[0]!;
     expect(run.center.x).toBeCloseTo(4);
-    expect(run.center.z).toBeCloseTo((-0.06 + 1.5) / 2);
+    expect(run.center.z).toBeCloseTo((0.1 + 1.5) / 2);
     expect(run.center.y).toBeCloseTo(1.35);
   });
 

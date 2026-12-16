@@ -1,5 +1,5 @@
 import * as THREE from "three";
-import { roomPolygon, type House, type Opening, type Wall } from "@housecrafter/domain";
+import { roomPolygon, type House, type Opening, type Point2, type Wall } from "@housecrafter/domain";
 import type { MaterialCatalogue } from "../house/materials";
 import { metreUVs, surfaceMaterial } from "./surfaces";
 
@@ -28,14 +28,15 @@ export function buildHouse(house: House, catalogue: MaterialCatalogue): THREE.Gr
   const elevation = (levelId: string) => levels.get(levelId)?.elevation ?? 0;
   const mat = (id: string | undefined, fallback: string, extra: THREE.MeshStandardMaterialParameters = {}) =>
     surfaceMaterial(id ? catalogue.look(id) : undefined, fallback, extra);
-  const box = (w: number, h: number, d: number, material: THREE.Material | THREE.Material[], id: string, at?: THREE.Vector3) => {
-    const mesh = new THREE.Mesh(metreUVs(new THREE.BoxGeometry(w, h, d), at), material);
+  const box = (w: number, h: number, d: number, material: THREE.Material | THREE.Material[], id: string) => {
+    const mesh = new THREE.Mesh(metreUVs(new THREE.BoxGeometry(w, h, d)), material);
     mesh.userData.objectId = id;
     return mesh;
   };
 
+  const trims = wallTrims(house.walls);
   for (const wall of house.walls) {
-    group.add(buildWall(wall, house.openings.filter((o) => o.wallId === wall.id), elevation(wall.levelId), mat, box));
+    group.add(buildWall(wall, trims.get(wall.id)!, house.openings.filter((o) => o.wallId === wall.id), elevation(wall.levelId), mat, box));
   }
 
   for (const room of house.rooms) {
@@ -86,10 +87,10 @@ export function buildHouse(house: House, catalogue: MaterialCatalogue): THREE.Gr
 }
 
 type MatFn = (id: string | undefined, fallback: string, extra?: THREE.MeshStandardMaterialParameters) => THREE.Material;
-type BoxFn = (w: number, h: number, d: number, m: THREE.Material | THREE.Material[], id: string, at?: THREE.Vector3) => THREE.Mesh;
+type BoxFn = (w: number, h: number, d: number, m: THREE.Material | THREE.Material[], id: string) => THREE.Mesh;
 
-/** A wall in its own frame (x along the wall, z towards its right side), split around its openings. */
-function buildWall(wall: Wall, openings: Opening[], y: number, mat: MatFn, box: BoxFn): THREE.Group {
+/** A wall in its own frame (x along the wall, z towards its right side), split around its openings; its end pieces are cut to `trim`. */
+function buildWall(wall: Wall, trim: WallTrim, openings: Opening[], y: number, mat: MatFn, box: BoxFn): THREE.Group {
   const dx = wall.end.x - wall.start.x;
   const dz = wall.end.z - wall.start.z;
   const length = Math.hypot(dx, dz);
@@ -99,13 +100,14 @@ function buildWall(wall: Wall, openings: Opening[], y: number, mat: MatFn, box: 
 
   const left = mat(wall.materials.left, COLORS.wall);
   const right = mat(wall.materials.right, COLORS.wall);
-  // BoxGeometry face order: +x, -x, +y, -y, +z (right side), -z (left side).
+  // Face order as BoxGeometry's: +x, -x, +y, -y, +z (right side), -z (left side).
   const faces = [left, left, left, left, right, left];
   const piece = (a: number, b: number, y0: number, y1: number) => {
-    if (b - a < 1e-3 || y1 - y0 < 1e-3) return;
-    const at = new THREE.Vector3((a + b) / 2, (y0 + y1) / 2, 0);
-    const m = box(b - a, y1 - y0, wall.thickness, faces, wall.id, at);
-    m.position.copy(at);
+    const [l0, r0] = a === 0 ? trim.start : [a, a];
+    const [l1, r1] = b === length ? [length - trim.end[0], length - trim.end[1]] : [b, b];
+    if (Math.min(l1 - l0, r1 - r0) < 1e-3 || y1 - y0 < 1e-3) return;
+    const m = new THREE.Mesh(metreUVs(prism(l0, l1, r0, r1, y0, y1, wall.thickness / 2)), faces);
+    m.userData.objectId = wall.id;
     g.add(m);
   };
 
@@ -142,6 +144,143 @@ function buildWall(wall: Wall, openings: Opening[], y: number, mat: MatFn, box: 
   }
   piece(cursor, length, 0, wall.height);
   return g;
+}
+
+/** A wall piece whose left face (z = -half) runs from l0 to l1 and right face (z = +half) from r0 to r1, with BoxGeometry's face groups. */
+function prism(l0: number, l1: number, r0: number, r1: number, y0: number, y1: number, half: number): THREE.BufferGeometry {
+  const v = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z);
+  const [L0, L1, R0, R1] = [v(l0, 0, -half), v(l1, 0, -half), v(r0, 0, half), v(r1, 0, half)];
+  const up = (p: THREE.Vector3) => p.clone().setY(y1);
+  const low = (p: THREE.Vector3) => p.clone().setY(y0);
+  const quads = [
+    [L1, R1],
+    [R0, L0],
+    null,
+    null,
+    [R1, R0],
+    [L0, L1],
+  ].map((side, i) => {
+    if (side) return [low(side[0]!), low(side[1]!), up(side[1]!), up(side[0]!)];
+    const at = i === 2 ? up : low;
+    return [at(L0), at(L1), at(R1), at(R0)];
+  });
+  const centre = v((l0 + l1 + r0 + r1) / 4, (y0 + y1) / 2, 0);
+  const position: number[] = [];
+  const geometry = new THREE.BufferGeometry();
+  quads.forEach((q, i) => {
+    const [a, b, c, d] = q as [THREE.Vector3, THREE.Vector3, THREE.Vector3, THREE.Vector3];
+    const normal = b.clone().sub(a).cross(c.clone().sub(a));
+    const outward = a.clone().add(c).multiplyScalar(0.5).sub(centre);
+    const tris = normal.dot(outward) >= 0 ? [a, b, c, a, c, d] : [a, c, b, a, d, c];
+    geometry.addGroup(position.length / 3, 6, i);
+    for (const p of tris) position.push(p.x, p.y, p.z);
+  });
+  geometry.setAttribute("position", new THREE.Float32BufferAttribute(position, 3));
+  geometry.computeVertexNormals();
+  return geometry;
+}
+
+/** How far each wall's [left, right] faces start after its start and stop before its end; negative reaches past the end point. */
+export interface WallTrim {
+  start: [number, number];
+  end: [number, number];
+}
+
+interface Arm {
+  /** Unit direction away from the joint. */
+  dir: Point2;
+  thickness: number;
+  /** Index of the wall in the house, for a stable choice of the wall that runs through. */
+  order: number;
+  /** Half of a wall the joint lies in the middle of: that wall runs through. */
+  through: boolean;
+}
+
+const JOINT_EPS = 1e-3;
+const cross = (a: Point2, b: Point2) => a.x * b.z - a.z * b.x;
+const dot = (a: Point2, b: Point2) => a.x * b.x + a.z * b.z;
+const rightOf = (d: Point2): Point2 => ({ x: -d.z, z: d.x });
+const leftOf = (d: Point2): Point2 => ({ x: d.z, z: -d.x });
+
+function segmentDistance(p: Point2, a: Point2, b: Point2): number {
+  const d = { x: b.x - a.x, z: b.z - a.z };
+  const t = Math.max(0, Math.min(1, dot({ x: p.x - a.x, z: p.z - a.z }, d) / dot(d, d)));
+  return Math.hypot(p.x - a.x - t * d.x, p.z - a.z - t * d.z);
+}
+
+/**
+ * Cuts wall ends so walls meeting at a point never share volume: their coplanar tops z-fought and an L
+ * left a notch at the outer corner. Two walls are mitred; at a T or X the first straight pair runs
+ * through and the others stop at its faces.
+ */
+export function wallTrims(walls: Wall[]): Map<string, WallTrim> {
+  const out = new Map<string, WallTrim>();
+  walls.forEach((wall, order) => {
+    const length = Math.hypot(wall.end.x - wall.start.x, wall.end.z - wall.start.z);
+    const unit = { x: (wall.end.x - wall.start.x) / length, z: (wall.end.z - wall.start.z) / length };
+    const end = (p: Point2, dir: Point2): [number, number] => {
+      const self: Arm = { dir, thickness: wall.thickness, order, through: false };
+      const arms = jointArms(walls, wall, p);
+      if (arms.length === 0 || runsThrough(self, arms)) return [0, 0];
+      const cut = (m: Point2, side: 1 | -1) => {
+        const next = neighbour(self, arms, m);
+        const mx = side === 1 ? leftOf(next.dir) : rightOf(next.dir);
+        const denom = cross(dir, next.dir);
+        if (Math.abs(denom) < 1e-6) return 0;
+        const r = { x: (mx.x * next.thickness - m.x * wall.thickness) / 2, z: (mx.z * next.thickness - m.z * wall.thickness) / 2 };
+        const reach = 2 * Math.max(wall.thickness, next.thickness);
+        return Math.max(-reach, Math.min(length / 2, cross(r, next.dir) / denom));
+      };
+      const onRight = cut(rightOf(dir), 1);
+      const onLeft = cut(leftOf(dir), -1);
+      // `rightOf(dir)` is the wall's right side at its start and its left side at its end.
+      return dir === unit ? [onLeft, onRight] : [onRight, onLeft];
+    };
+    out.set(wall.id, { start: end(wall.start, unit), end: end(wall.end, { x: -unit.x, z: -unit.z }) });
+  });
+  return out;
+}
+
+/** The other walls of `wall`'s level leaving `p`; a wall `p` lies in the middle of counts as two arms. */
+function jointArms(walls: Wall[], wall: Wall, p: Point2): Arm[] {
+  const arms: Arm[] = [];
+  walls.forEach((w, order) => {
+    if (w === wall || w.levelId !== wall.levelId) return;
+    const length = Math.hypot(w.end.x - w.start.x, w.end.z - w.start.z);
+    if (length < JOINT_EPS) return;
+    const dir = { x: (w.end.x - w.start.x) / length, z: (w.end.z - w.start.z) / length };
+    const back = { x: -dir.x, z: -dir.z };
+    const at = (q: Point2) => Math.hypot(q.x - p.x, q.z - p.z) < JOINT_EPS;
+    if (at(w.start)) arms.push({ dir, thickness: w.thickness, order, through: false });
+    else if (at(w.end)) arms.push({ dir: back, thickness: w.thickness, order, through: false });
+    else if (segmentDistance(p, w.start, w.end) < JOINT_EPS) {
+      arms.push({ dir, thickness: w.thickness, order, through: true }, { dir: back, thickness: w.thickness, order, through: true });
+    }
+  });
+  return arms;
+}
+
+/** Whether `self` is half of the straight pair that runs through the joint untouched. */
+function runsThrough(self: Arm, arms: Arm[]): boolean {
+  if (arms.some((a) => a.through)) return false;
+  const all = [self, ...arms];
+  let best: [Arm, Arm] | null = null;
+  for (const a of all) {
+    for (const b of all) {
+      if (a.order >= b.order || dot(a.dir, b.dir) > -1 + 1e-6) continue;
+      if (!best || Math.min(a.order, b.order) < Math.min(best[0].order, best[1].order)) best = [a, b];
+    }
+  }
+  return best !== null && (best[0] === self || best[1] === self);
+}
+
+/** The arm met first turning from `self` towards its side `m`. */
+function neighbour(self: Arm, arms: Arm[], m: Point2): Arm {
+  const turn = (a: Arm) => {
+    const t = Math.atan2(dot(m, a.dir), dot(self.dir, a.dir));
+    return t <= 1e-9 ? t + 2 * Math.PI : t;
+  };
+  return arms.reduce((best, a) => (turn(a) < turn(best) ? a : best));
 }
 
 /** A flat slab or a gable over the bounding box of the roof level's walls, ridge along the longer side. */

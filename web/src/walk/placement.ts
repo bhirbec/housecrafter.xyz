@@ -10,7 +10,8 @@ export interface Spot {
 
 // The walk's capsule radius (packages/walk/src/mount.ts): a spot closer than this to a solid is inside it.
 const BODY_RADIUS = 0.3;
-const OUTSIDE_DOOR = 1.5;
+/** Distances out from the wall's face tried in turn, the first clear one kept: about 1.5–2 m out. */
+const STAND_OFF = [1.75, 2, 1.5, 2.5, 3];
 const DEG = Math.PI / 180;
 
 function groundLevelIds(house: House): Set<string> {
@@ -96,49 +97,41 @@ function groundFloors(house: House): Point2[][] {
   });
 }
 
-/** The plan's middle: the box around the walls. */
-function middle(house: House): Point2 {
-  const xs = house.walls.flatMap((w) => [w.start.x, w.end.x]);
-  const zs = house.walls.flatMap((w) => [w.start.z, w.end.z]);
-  return { x: (Math.min(...xs) + Math.max(...xs)) / 2, z: (Math.min(...zs) + Math.max(...zs)) / 2 };
+/** The box around the ground-floor walls, and their thickest half thickness. */
+function groundBounds(house: House) {
+  const ground = groundLevelIds(house);
+  const own = house.walls.filter((w) => ground.has(w.levelId));
+  const walls = own.length ? own : house.walls;
+  const xs = walls.flatMap((w) => [w.start.x, w.end.x]);
+  const zs = walls.flatMap((w) => [w.start.z, w.end.z]);
+  return { x0: Math.min(...xs), x1: Math.max(...xs), z0: Math.min(...zs), z1: Math.max(...zs), half: Math.max(...walls.map((w) => w.thickness)) / 2 };
+}
+
+/** The first clear spot `face` metres plus a stand-off out along `out` from `from`, or null. */
+function standOff(house: House, from: Point2, out: Point2, face: number): Point2 | null {
+  const at = (d: number) => ({ x: from.x + out.x * (face + d), z: from.z + out.z * (face + d) });
+  const d = STAND_OFF.find((d) => !refuseSpot(house, at(d)));
+  return d === undefined ? null : at(d);
 }
 
 /**
- * The suggested drop: 1.5 m outside the first ground-floor door that leads outdoors (a room on one
- * side only), facing it; with no such door, in front of the house facing its middle.
+ * Where Play drops the character, the same for the same house: outside the first ground-floor door that
+ * leads outdoors (a room on one side only), facing it with that door open; with no such door, in front
+ * of the house (+z), facing its middle.
  */
 export function defaultSpot(house: House): Spot {
   const floors = groundFloors(house);
   const indoors = (p: Point2) => floors.some((f) => inside(p, f));
   for (const d of groundDoors(house)) {
-    const out = d.wall.thickness / 2 + OUTSIDE_DOOR;
-    const right = { x: d.center.x + d.normal.x * out, z: d.center.z + d.normal.z * out };
-    const left = { x: d.center.x - d.normal.x * out, z: d.center.z - d.normal.z * out };
-    const outside = indoors(right) === indoors(left) ? null : indoors(right) ? left : right;
-    if (outside && !refuseSpot(house, outside)) return { ...outside, lookAt: d.center, doorId: d.id };
+    const probe = d.wall.thickness / 2 + STAND_OFF[0]!;
+    const right = indoors({ x: d.center.x + d.normal.x * probe, z: d.center.z + d.normal.z * probe });
+    const left = indoors({ x: d.center.x - d.normal.x * probe, z: d.center.z - d.normal.z * probe });
+    if (right === left) continue;
+    const spot = standOff(house, d.center, right ? { x: -d.normal.x, z: -d.normal.z } : d.normal, d.wall.thickness / 2);
+    if (spot) return { ...spot, lookAt: d.center, doorId: d.id };
   }
-  const c = middle(house);
-  const front = Math.max(...house.walls.flatMap((w) => [w.start.z, w.end.z])) + 2;
-  return { x: c.x, z: front, lookAt: c, doorId: null };
-}
-
-/** A spot the user picked: it faces the nearest ground-floor door, which opens for it, else the plan's middle. */
-export function spotAt(house: House, p: Point2): Spot {
-  let best: DoorPlan | null = null;
-  for (const d of groundDoors(house)) {
-    if (!best || Math.hypot(d.center.x - p.x, d.center.z - p.z) < Math.hypot(best.center.x - p.x, best.center.z - p.z)) best = d;
-  }
-  return best ? { x: p.x, z: p.z, lookAt: best.center, doorId: best.id } : { x: p.x, z: p.z, lookAt: middle(house), doorId: null };
-}
-
-/** The plan area shown for placement: everything in the house plus `margin` metres, as an SVG viewBox. */
-export function planBounds(house: House, margin = 4): { x: number; z: number; width: number; depth: number } {
-  const pts: Point2[] = [
-    ...house.walls.flatMap((w) => [w.start, w.end]),
-    ...house.fixtures.map((f) => f.position),
-    ...house.stairs.map((s) => s.position),
-  ];
-  const x0 = Math.min(...pts.map((p) => p.x)) - margin;
-  const z0 = Math.min(...pts.map((p) => p.z)) - margin;
-  return { x: x0, z: z0, width: Math.max(...pts.map((p) => p.x)) + margin - x0, depth: Math.max(...pts.map((p) => p.z)) + margin - z0 };
+  const b = groundBounds(house);
+  const middle = { x: (b.x0 + b.x1) / 2, z: (b.z0 + b.z1) / 2 };
+  const front = { x: middle.x, z: b.z1 + b.half + STAND_OFF[0]! };
+  return { ...(standOff(house, { x: middle.x, z: b.z1 }, { x: 0, z: 1 }, b.half) ?? front), lookAt: middle, doorId: null };
 }
