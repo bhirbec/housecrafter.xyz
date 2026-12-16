@@ -203,6 +203,12 @@ export function createSpecs(house: House, selectedId: string | null): CreateSpec
       initial: { levelId: selectedLevel, name: `Room ${house.rooms.length + 1}`, usage: "living", "rect.x": 0, "rect.z": 0, "rect.width": 4, "rect.depth": 3 },
     },
     {
+      label: "Wall",
+      action: "add_wall",
+      fields: [select("levelId", "Level", levelIds, levelNames), num("start.x", "Start x"), num("start.z", "Start z"), num("end.x", "End x"), num("end.z", "End z")],
+      initial: { levelId: selectedLevel, "start.x": 0, "start.z": -2, "end.x": 4, "end.z": -2 },
+    },
+    {
       label: "Door",
       action: "add_door",
       fields: [select("wallId", "Wall", wallIds), num("offset", "Offset (m)"), num("width", "Width (m)"), num("height", "Height (m)")],

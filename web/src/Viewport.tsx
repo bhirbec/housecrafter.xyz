@@ -48,9 +48,9 @@ export function Viewport({ house, catalogue, selectedId, onSelect }: Props) {
     scene.add(ground);
 
     const camera = new THREE.PerspectiveCamera(50, 1, 0.1, 5000);
-    camera.position.set(14, 10, 16);
+    camera.position.set(13, 7, 15);
     const controls = new OrbitControls(camera, renderer.domElement);
-    controls.target.set(3, 1, 2);
+    controls.target.set(3, 2, 1.5);
     controls.maxPolarAngle = Math.PI / 2 - 0.02;
     controls.update();
 
