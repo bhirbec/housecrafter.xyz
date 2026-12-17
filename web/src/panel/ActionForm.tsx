@@ -1,5 +1,6 @@
 import { useState } from "react";
 import type { ActionError, ActionResult } from "@housecrafter/domain";
+import { Icon } from "../editor/icons";
 
 export interface Field {
   /** Input key; a dotted key (`position.x`) fills a nested object. */
@@ -7,6 +8,8 @@ export interface Field {
   label: string;
   kind: "number" | "text" | "select";
   options?: { value: string; label: string }[];
+  /** Shown after a number, e.g. `m` or `°`. */
+  unit?: string;
 }
 
 interface Props {
@@ -21,8 +24,10 @@ interface Props {
 
 /** A form whose submit is one domain action; a refusal is shown inline and the house is untouched. */
 export function ActionForm({ fields, initial, submitLabel, submit, sendAll, onDone }: Props) {
-  const [values, setValues] = useState(() => Object.fromEntries(fields.map((f) => [f.key, String(initial[f.key] ?? "")])));
+  const start = () => Object.fromEntries(fields.map((f) => [f.key, String(initial[f.key] ?? "")]));
+  const [values, setValues] = useState(start);
   const [error, setError] = useState<ActionError | null>(null);
+  const changed = fields.some((f) => values[f.key] !== String(initial[f.key] ?? ""));
 
   const onSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -40,27 +45,49 @@ export function ActionForm({ fields, initial, submitLabel, submit, sendAll, onDo
 
   return (
     <form className="action-form" onSubmit={onSubmit}>
-      {fields.map((f) => (
-        <label key={f.key} className="field">
-          <span>{f.label}</span>
-          {f.kind === "select" ? (
-            <select name={f.key} value={values[f.key]} onChange={(e) => setValues({ ...values, [f.key]: e.target.value })}>
-              {f.options!.map((o) => (
-                <option key={o.value} value={o.value}>{o.label}</option>
-              ))}
-            </select>
-          ) : (
-            <input
-              name={f.key}
-              type={f.kind === "number" ? "number" : "text"}
-              step="any"
-              value={values[f.key]}
-              onChange={(e) => setValues({ ...values, [f.key]: e.target.value })}
-            />
-          )}
-        </label>
-      ))}
-      <button type="submit">{submitLabel}</button>
+      <div className="fields">
+        {fields.map((f) => (
+          <label key={f.key} className={f.kind === "number" ? "field" : "field wide"}>
+            <span className="field-label">{f.label}</span>
+            <span className="field-box">
+              {f.kind === "select" ? (
+                <select name={f.key} value={values[f.key]} onChange={(e) => setValues({ ...values, [f.key]: e.target.value })}>
+                  {f.options!.map((o) => (
+                    <option key={o.value} value={o.value}>{o.label}</option>
+                  ))}
+                </select>
+              ) : (
+                <input
+                  name={f.key}
+                  type={f.kind === "number" ? "number" : "text"}
+                  inputMode={f.kind === "number" ? "decimal" : undefined}
+                  step="any"
+                  value={values[f.key]}
+                  onFocus={(e) => e.target.select()}
+                  onChange={(e) => setValues({ ...values, [f.key]: e.target.value })}
+                />
+              )}
+              {f.unit && <span className="field-unit">{f.unit}</span>}
+            </span>
+          </label>
+        ))}
+      </div>
+      <div className="form-actions">
+        <button
+          type="button"
+          className="btn"
+          disabled={!changed}
+          onClick={() => {
+            setValues(start());
+            setError(null);
+          }}
+        >
+          Reset
+        </button>
+        <button type="submit" className="btn accent" disabled={!changed}>
+          {submitLabel}
+        </button>
+      </div>
       {error && <ErrorLine error={error} />}
     </form>
   );
@@ -69,7 +96,10 @@ export function ActionForm({ fields, initial, submitLabel, submit, sendAll, onDo
 export function ErrorLine({ error }: { error: ActionError }) {
   return (
     <p className="error" role="alert">
-      <code>{error.code}</code> {error.message}
+      <Icon name="warning" size={16} />
+      <span>
+        {error.message} <code>{error.code}</code>
+      </span>
     </p>
   );
 }

@@ -4,7 +4,7 @@ const FEATURES = [
   { title: "Draw it yourself", body: "Walls, rooms, doors, windows and roofs, placed and edited with exact numbers." },
   { title: "Or ask the agent", body: "Describe a change in plain words and watch it land in the 3D view, one undoable step at a time." },
   { title: "Real textures", body: "Photo-scanned CC0 materials from ambientCG, credited on the Credits page." },
-  { title: "Walk through it", body: "Press Play, drop a character on the plan and walk the rooms in first person." },
+  { title: "Walk through it", body: "Press Play and walk the rooms in first person, opening the doors as you go." },
 ];
 
 export function Landing() {

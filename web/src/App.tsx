@@ -99,32 +99,36 @@ function SignedShell({ children }: { children: ReactNode }) {
 function Shell({ auth, editor = false, children }: { auth: ReactNode; editor?: boolean; children: ReactNode }) {
   return (
     <div className={editor ? "shell shell-editor" : "shell"}>
-      {/* The editor's canvas takes the whole window: its own bar floats over it. */}
-      <header className="header" hidden={editor}>
-        <Link to="/" className="brand">Housecrafter</Link>
-        <nav className="nav">
-          <NavLink to="/" end>Home</NavLink>
-          <NavLink to="/app">App</NavLink>
-          <NavLink to="/blog">Blog</NavLink>
-          <NavLink to="/credits">Credits</NavLink>
-        </nav>
-        <div className="header-auth">
-          <ThemePicker />
-          {auth}
-        </div>
-      </header>
+      {/* The editor's canvas takes the whole window, with no site header or footer: its own bar floats over it. */}
+      {!editor && (
+        <header className="header">
+          <Link to="/" className="brand">Housecrafter</Link>
+          <nav className="nav">
+            <NavLink to="/" end>Home</NavLink>
+            <NavLink to="/app">App</NavLink>
+            <NavLink to="/blog">Blog</NavLink>
+            <NavLink to="/credits">Credits</NavLink>
+          </nav>
+          <div className="header-auth">
+            <ThemePicker />
+            {auth}
+          </div>
+        </header>
+      )}
       <main className="main">{children}</main>
-      <footer className="footer" hidden={editor}>
-        <nav className="footer-nav" aria-label="Footer">
-          <Link to="/">Home</Link>
-          <Link to="/app">App</Link>
-          <Link to="/blog">Blog</Link>
-          <Link to="/credits">Credits</Link>
-          <Link to="/privacy">Privacy</Link>
-          <Link to="/terms">Terms</Link>
-        </nav>
-        <a className="footer-contact" href="mailto:dev@squad33.ai">dev@squad33.ai</a>
-      </footer>
+      {!editor && (
+        <footer className="footer">
+          <nav className="footer-nav" aria-label="Footer">
+            <Link to="/">Home</Link>
+            <Link to="/app">App</Link>
+            <Link to="/blog">Blog</Link>
+            <Link to="/credits">Credits</Link>
+            <Link to="/privacy">Privacy</Link>
+            <Link to="/terms">Terms</Link>
+          </nav>
+          <a className="footer-contact" href="mailto:dev@squad33.ai">dev@squad33.ai</a>
+        </footer>
+      )}
     </div>
   );
 }
