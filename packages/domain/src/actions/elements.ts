@@ -1,6 +1,6 @@
 import { wallLength } from '../geometry.ts';
 import { LIMITS, levelsByElevation, nextId } from '../house.ts';
-import { roofRise } from '../solids.ts';
+import { roofRise } from '../roof.ts';
 import { RAILING_KINDS } from '../types.ts';
 import type { Chimney, Column, House, Level, Point2, Railing } from '../types.ts';
 import { S, commit, defineAction, defined, fail, findById, isFailure, m, replace } from './common.ts';

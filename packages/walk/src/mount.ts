@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { FPS, PhysicEntity, StaticMesh, defaultLights, disposeGame } from 'marble3';
 import { Player, type PlayerInput } from 'marble3/player';
 import * as bullet from 'marble3/bullet';
-import { chimneyParts, columnParts, fixtureParts, railingParts, roofSolid, type Finish, type House, type Part, type RoofSolid } from '@housecrafter/domain';
+import { chimneyParts, columnParts, fixtureParts, railingParts, roofSolid, storeyBands, type Finish, type House, type Part, type Triangle } from '@housecrafter/domain';
 import { defaultMaterial } from '@housecrafter/textures';
 import {
   ceilingLayouts,
@@ -121,20 +121,14 @@ function partsGroup(parts: Part[], material: (finish: Finish) => THREE.Material)
   return group;
 }
 
-/** A flat roof's slab, or the slopes of a pitched one. */
-function roofMesh(solid: RoofSolid, material: THREE.Material): THREE.Mesh {
-  if (solid.shape === 'flat') {
-    const slab = new THREE.Mesh(metreBox(...solid.size), material);
-    slab.position.set(...solid.center);
-    slab.castShadow = true;
-    return slab;
-  }
+/** One mesh over `triangles`, its UVs in metres. */
+function trianglesMesh(triangles: Triangle[], material: THREE.Material): THREE.Mesh {
   const geometry = new THREE.BufferGeometry();
-  geometry.setAttribute('position', new THREE.Float32BufferAttribute(solid.triangles.flat(2), 3));
+  geometry.setAttribute('position', new THREE.Float32BufferAttribute(triangles.flat(2), 3));
   geometry.computeVertexNormals();
   planarMetreUVs(geometry);
   const mesh = new THREE.Mesh(geometry, material);
-  mesh.castShadow = true;
+  mesh.castShadow = mesh.receiveShadow = true;
   return mesh;
 }
 
@@ -310,9 +304,22 @@ export function mountWalk(container: HTMLElement, house: House, options: WalkOpt
   for (const l of railingLayouts(house)) buildSolid(l, railingParts(l.object), lib.get(l.object.material, defaultMaterial('railing', l.object.kind)));
   for (const l of chimneyLayouts(house)) drawParts(chimneyParts(l.object), lib.get(l.object.material, defaultMaterial('chimney')), l.origin, l.rotationY);
 
+  const trim = lib.plain({ color: 0xf3f1ec, side: THREE.DoubleSide });
   for (const roof of house.roofs) {
     const solid = roofSolid(house, roof);
-    if (solid) addVisual(roofMesh(solid, lib.get(roof.material, defaultMaterial('roof'))));
+    if (!solid) continue;
+    addVisual(trianglesMesh(solid.covering, lib.get(roof.material, defaultMaterial('roof'))));
+    addVisual(trianglesMesh(solid.trim, trim));
+    for (const gable of solid.gables) {
+      const wall = wallsById.get(gable.wallId ?? '');
+      const side = gable.side ?? 'right';
+      addVisual(trianglesMesh(gable.triangles, lib.get(wall?.materials[side], defaultMaterial(side === 'left' ? 'wallLeft' : 'wallRight'))));
+    }
+  }
+  for (const band of storeyBands(house)) {
+    const mesh = new THREE.Mesh(new THREE.BoxGeometry(...band.size), trim);
+    mesh.position.set(...band.center);
+    addVisual(mesh);
   }
 
   // The player.
