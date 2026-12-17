@@ -62,6 +62,31 @@ export function createMaterialRegistry(materials: Iterable<MaterialInfo>): Mater
   return new Map([...materials].map((m) => [m.id, m]));
 }
 
+const words = (text: string) => text.toLowerCase().split(/[^a-z0-9]+/).filter(Boolean);
+
+/** The catalogue entry for an id, or for a material's exact name whatever its case. */
+export function findMaterial(registry: MaterialRegistry, idOrName: string): MaterialInfo | undefined {
+  const wanted = idOrName.trim().toLowerCase();
+  return registry.get(idOrName) ?? [...registry.values()].find((m) => m.id.toLowerCase() === wanted || m.name.toLowerCase() === wanted);
+}
+
+/** The materials whose name, category or id shares the most words with `text`, best first; with `slot`, only those that fit it. */
+export function closestMaterials(registry: MaterialRegistry, text: string, slot?: SurfaceSlot, limit = 4): MaterialInfo[] {
+  const wanted = words(text);
+  return [...registry.values()]
+    .filter((m) => !slot || m.allowedSlots.includes(slot))
+    .map((m) => {
+      const own = words(`${m.name} ${m.category} ${m.id}`);
+      return { m, score: wanted.filter((w) => own.some((o) => o === w || (w.length > 3 && (o.startsWith(w) || w.startsWith(o))))).length };
+    })
+    .filter((x) => x.score > 0)
+    .sort((a, b) => b.score - a.score)
+    .slice(0, limit)
+    .map((x) => x.m);
+}
+
+const quote = (m: MaterialInfo) => `${m.id} "${m.name}"`;
+
 /** Null when `materialId` exists in `registry` and may go on `slot`. */
 export function checkMaterial(
   registry: MaterialRegistry,
@@ -70,7 +95,9 @@ export function checkMaterial(
 ): ActionError | null {
   const info = registry.get(materialId);
   if (!info) {
-    return { code: 'not_found', message: `Unknown material ${materialId}`, field: 'materialId' };
+    const near = closestMaterials(registry, materialId, slot);
+    const hint = near.length ? `; on ${SLOT_LABELS[slot]} the closest are ${near.map(quote).join(', ')}` : '; list_materials has the catalogue';
+    return { code: 'not_found', message: `Unknown material ${materialId}${hint}`, field: 'materialId' };
   }
   if (!info.allowedSlots.includes(slot)) {
     const fits = [...new Set(info.allowedSlots.map((s) => SLOT_LABELS[s]))].join(', ');

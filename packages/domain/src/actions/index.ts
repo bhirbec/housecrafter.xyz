@@ -10,7 +10,7 @@ import {
   updateColumn,
   updateRailing,
 } from './elements.ts';
-import { applyMaterial, getHouse, listMaterials, listObjects, validateHouseAction } from './materials-queries.ts';
+import { applyMaterial, applyMaterialToGroup, getHouse, listMaterials, listObjects, validateHouseAction } from './materials-queries.ts';
 import { addDoor, addWindow, deleteOpening, updateOpening } from './openings.ts';
 import {
   addFixture,
@@ -62,6 +62,7 @@ const DEFINITIONS = [
   deleteChimney,
   listMaterials,
   applyMaterial,
+  applyMaterialToGroup,
   getHouse,
   listObjects,
   validateHouseAction,

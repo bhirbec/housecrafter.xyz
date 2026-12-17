@@ -16,7 +16,7 @@ type AgentMessage =
 const LIMITS = { messages: 200, chars: 200_000, house: 50_000, selection: 50 };
 const UPSTREAM_TIMEOUT_MS = 90_000;
 
-const SYSTEM = `You are Housecrafter's design agent. You edit the user's 3D house only through the tools, the same actions as the manual CAD panel.
+export const SYSTEM = `You are Housecrafter's design agent. You edit the user's 3D house only through the tools, the same actions as the manual CAD panel.
 Units: metres and degrees. The floor plan is X/Z (Y is up); a wall is a centre line from start {x, z} to end {x, z}; its left and right are as seen walking from start to end.
 Ids and geometry: the current house is listed below, one object per line, with each wall's ends, length and the rooms on its two sides ("between room_2 (left) and outdoors (right)"), each opening's wall and span, each room's extent and walls. A wall with "outdoors" on one side is an exterior wall; a door between two rooms goes in a wall that lists both of them. It is rebuilt after every tool round and is the only truth: add_room splits the walls a new room shares, so a wall id from an earlier round may now be a shorter piece. Take every id from this list or from get_house / list_objects; never invent or guess one. Take material ids from list_materials.
 Openings: before add_door or add_window, pick the wall from the current list. Leave offset out and the opening is centred on the wall, or put as near its middle as it fits: do that unless the user asks for a place. A given offset must keep the opening inside the wall and 0.2 m clear of its corners (offset >= 0.2 and offset + width <= length - 0.2), clear of any wall that joins it, and 0.1 m from other openings. A door is 0.6 to 1.2 m wide.
@@ -46,7 +46,7 @@ function error(reply: FastifyReply, status: number, code: string, message: strin
 const isString = (v: unknown): v is string => typeof v === "string";
 
 /** The conversation in OpenAI's shape, or a sentence saying what is wrong with the body. */
-function parseBody(body: unknown): { messages: OpenAIMessage[] } | string {
+export function parseBody(body: unknown): { messages: OpenAIMessage[] } | string {
   if (typeof body !== "object" || body === null) return "Body must be a JSON object.";
   const { messages, house, selection } = body as Record<string, unknown>;
   if (!Array.isArray(messages) || messages.length === 0 || messages.length > LIMITS.messages) {

@@ -6,7 +6,20 @@ import type { FixtureKind, House, Id, Opening, Point2, RoomUsage, Wall } from '.
 import { roomPolygon } from './validate.ts';
 
 export interface DesignWarning {
-  kind: 'no_entry_door' | 'room_without_door' | 'unreachable_room' | 'room_without_window' | 'room_too_small' | 'passage_room' | 'interior_window' | 'room_overlap' | 'no_roof' | 'fixture_room';
+  kind:
+    | 'no_entry_door'
+    | 'room_without_door'
+    | 'unreachable_room'
+    | 'room_without_window'
+    | 'room_too_small'
+    | 'room_too_narrow'
+    | 'room_without_fixture'
+    | 'detached_room'
+    | 'passage_room'
+    | 'interior_window'
+    | 'room_overlap'
+    | 'no_roof'
+    | 'fixture_room';
   message: string;
   ids: Id[];
 }
@@ -15,6 +28,9 @@ const DAYLIT = new Set<RoomUsage>(['living', 'bedroom', 'kitchen', 'dining', 'of
 
 /** The least floor area a room of each kind is usable at, m²: a living room 1.5 m wide passes every other check. */
 const MIN_AREA: Partial<Record<RoomUsage, number>> = { living: 12, bedroom: 7, kitchen: 5, dining: 7, bathroom: 3, office: 5 };
+
+/** The least width a room of each kind works at, m: a 1.2 m strip of 12 m² is not a bedroom. */
+const MIN_WIDTH: Partial<Record<RoomUsage, number>> = { living: 3, bedroom: 2.4, kitchen: 1.8, dining: 2.4, bathroom: 1.2, office: 1.8, hall: 0.9 };
 
 const BELONGS: Partial<Record<FixtureKind, RoomUsage>> = {
   countertop: 'kitchen',
@@ -198,6 +214,36 @@ export function designWarnings(house: House): DesignWarning[] {
     const area = polygonArea(poly);
     if (area < least - 1e-6) {
       out.push({ kind: 'room_too_small', message: `${name(room.id)} is ${Number(area.toFixed(1))} m²; a ${room.usage} room needs at least ${least} m²`, ids: [room.id] });
+    }
+  }
+
+  for (const room of house.rooms) {
+    const poly = polygons.get(room.id);
+    const least = MIN_WIDTH[room.usage];
+    if (!poly || least === undefined) continue;
+    const span = (k: 'x' | 'z') => Math.max(...poly.map((p) => p[k])) - Math.min(...poly.map((p) => p[k]));
+    const width = Math.min(span('x'), span('z'));
+    if (width < least - 1e-6) {
+      out.push({ kind: 'room_too_narrow', message: `${name(room.id)} is ${Number(width.toFixed(2))} m wide; a ${room.usage} room needs at least ${least} m`, ids: [room.id] });
+    }
+  }
+
+  // A kitchen is where the sink is and a bathroom where the wc is: without either it is a room with a name.
+  for (const room of house.rooms) {
+    if (room.usage !== 'kitchen' && room.usage !== 'bathroom') continue;
+    if (!house.fixtures.some((f) => f.roomId === room.id && BELONGS[f.kind] === room.usage)) {
+      const wanted = room.usage === 'kitchen' ? 'a countertop and a sink' : 'a washbasin, a wc and a shower or bathtub';
+      out.push({ kind: 'room_without_fixture', message: `${name(room.id)} has no ${room.usage} fixture; give it ${wanted}`, ids: [room.id] });
+    }
+  }
+
+  // A house is one building: a room that shares no wall with another cannot be walked to indoors. A garage or a shed may stand apart.
+  const APART = new Set<RoomUsage>(['garage', 'storage', 'other']);
+  for (const room of house.rooms) {
+    if (APART.has(room.usage) || !polygons.has(room.id)) continue;
+    const level = house.rooms.filter((r) => r.levelId === room.levelId);
+    if (level.length > 1 && !level.some((r) => r.id !== room.id && r.wallIds.some((id) => room.wallIds.includes(id)))) {
+      out.push({ kind: 'detached_room', message: `${name(room.id)} shares no wall with another room; move it against the rest of the house`, ids: [room.id] });
     }
   }
 

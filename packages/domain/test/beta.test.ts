@@ -285,11 +285,12 @@ describe('materials and checks', () => {
 
   it('warns about what a finished house still lacks, and stops once it is there', () => {
     const h = twoRooms();
-    expect(designWarnings(h).map((w) => w.kind)).toEqual(['no_entry_door', 'room_without_door', 'room_without_door', 'room_without_window', 'room_without_window', 'no_roof']);
+    expect(designWarnings(h).map((w) => w.kind)).toEqual(['no_entry_door', 'room_without_door', 'room_without_door', 'room_without_window', 'room_without_window', 'room_without_fixture', 'no_roof']);
     let done = ok(h, 'add_door', { wallId: wallBetween(h, 0, 0, 0, 4).id, offset: 1.5 });
-    expect(designWarnings(done).map((w) => w.kind)).toEqual(['room_without_door', 'room_without_window', 'room_without_window', 'no_roof']);
+    expect(designWarnings(done).map((w) => w.kind)).toEqual(['room_without_door', 'room_without_window', 'room_without_window', 'room_without_fixture', 'no_roof']);
     done = ok(done, 'add_door', { wallId: wallBetween(h, 4, 0, 4, 4).id, offset: 1.5 });
     done = ok(done, 'set_roof', {});
+    done = ok(done, 'add_fixture', { roomId: 'room_2', kind: 'sink' });
     done = ok(done, 'add_window', { wallId: wallBetween(h, 0, 0, 4, 0).id, offset: 1.4 });
     done = ok(done, 'add_window', { wallId: wallBetween(h, 4, 0, 8, 0).id, offset: 1.4 });
     expect(designWarnings(done)).toEqual([]);

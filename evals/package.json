@@ -9,7 +9,8 @@
     "eval": "tsx src/run.ts",
     "shots": "tsx src/shots.ts",
     "test": "vitest run",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "sheet": "tsx src/sheet.ts"
   },
   "devDependencies": {
     "@types/node": "^24.0.0",
@@ -17,5 +18,10 @@
     "tsx": "^4.20.0",
     "typescript": "^7.0.2",
     "vitest": "^5.1.2"
+  },
+  "dependencies": {
+    "@housecrafter/agent": "file:../packages/agent",
+    "@housecrafter/domain": "file:../packages/domain",
+    "@housecrafter/textures": "file:../packages/textures"
   }
 }

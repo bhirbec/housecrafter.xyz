@@ -1,6 +1,6 @@
 export * from './types.ts';
 export { LIMITS, OPENING_MARGIN, createHouse, nextId, levelsByElevation, roofLevel, topLevel } from './house.ts';
-export { SLOT_LABELS, SURFACE_SLOTS, checkMaterial, createMaterialRegistry } from './materials.ts';
+export { SLOT_LABELS, SURFACE_SLOTS, checkMaterial, closestMaterials, createMaterialRegistry, findMaterial } from './materials.ts';
 export type { MaterialInfo, MaterialRegistry, SurfaceSlot } from './materials.ts';
 export { checkInput } from './schema.ts';
 export type { JsonSchema, ObjectSchema } from './schema.ts';
@@ -8,11 +8,13 @@ export { roomPolygon, validateHouse } from './validate.ts';
 export type { Issue } from './validate.ts';
 export { createActions } from './actions/index.ts';
 export type { Action, ActionContext, ActionRegistry } from './actions/index.ts';
-export { summarize } from './actions/materials-queries.ts';
-export type { ObjectSummary } from './actions/materials-queries.ts';
+export { SURFACE_GROUPS, groupSurfaces, summarize } from './actions/materials-queries.ts';
+export type { ObjectSummary, SurfaceGroup } from './actions/materials-queries.ts';
 export { designWarnings, wallSides } from './design.ts';
 export type { DesignWarning } from './design.ts';
 export { nearestOpeningOffset, openingSlots, wallClearance } from './openings.ts';
+export { COMPASS, OUTDOORS, boundaries, faceDirection, touching, wallsBetween } from './relations.ts';
+export type { Boundary, Compass } from './relations.ts';
 export type { Span, WallClearance, WallJoint } from './openings.ts';
 export {
   DESIGN_DOOR_ANGLE,
