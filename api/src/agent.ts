@@ -1,7 +1,6 @@
 import type { FastifyInstance, FastifyReply } from "fastify";
 import tools from "./agent-tools.json" with { type: "json" };
 import type { Config } from "./config.js";
-import { PLANS, planText } from "./plans.js";
 
 // Wire format of packages/agent (src/types.ts); the API keeps its own copy so it needs no domain TypeScript.
 interface ToolCall {
@@ -29,6 +28,7 @@ Space. Metres and degrees. The plan is X/Z, Y is up. The front of the house is +
 The house list. The last message of every round is the current house, rebuilt after each tool round: one object per line (a wall with its ends, length, the rooms either side and, on an outdoor wall, the side of the house it is on; a door or window with the two places it joins; a room with its extent, floor area and what it touches), then "Totals" and "Open checks". It is the only truth: take every id from it or from a tool result, never invent one. add_room splits the walls a new room shares, so a wall id from an earlier round may now be a shorter piece.
 
 Tools, the short way.
+- A whole house: start_from_plan lays one out on an empty plot in a single call (rooms, front door, a door per room, windows, fixtures, roof). Count the bedrooms, bathrooms and storeys the request names and take the plan that has at least that many; give it the roof shape and covering asked for. Then make only the changes the request still needs: materials, a room more, a door moved. Lay a house out room by room only when no plan is close.
 - Rooms: add_room with rect. Rooms that touch share a wall line exactly; they never overlap and never leave a sliver between them. Each result names the new room's id.
 - Doors: add_door with between: two rooms for an inside door, a room and "outdoors" (plus side) for an entry door. A room is named by its id, or by its name when only one room has it. The house finds the wall and centres the door. Give wallId and offset only when the user asks for an exact place. To move a door, call update_opening with its id and between: "the kitchen should open onto the living room" is one call. Before you delete or move a door, read in the house list which two places it joins.
 - Windows: add_window with roomId, and side when the room has more than one outdoor wall. Only a room with an outdoor wall can have one.
@@ -40,15 +40,13 @@ Send every call that does not need another call's result in the same round: all 
 
 A whole house (a request for a house, not one edit) is done only when every requested room exists; the rooms tile the plan without overlapping; every room has a door and is reached from the entry without crossing a bedroom or a bathroom; an entry door is on the front unless the user says otherwise; living rooms, kitchens, bedrooms and offices have a window; kitchens and bathrooms have their fixtures; there is a roof; and "Open checks" reads none.
 
-Design rules, unless the user gives a layout.
+Design rules, for a house or a room you lay out yourself.
 - One storey unless asked. Living room and kitchen at the front, bedrooms at the back or in a wing of their own, a bathroom beside the bedrooms. People come in at the front, into a hall or the living room, never into a bedroom.
 - A hall or corridor at least 1.2 m wide carries the bedrooms and bathrooms. Two rooms need at least 1.3 m of shared wall for a 0.9 m door.
 - Sizes: living room 18 to 30 m2 and at least 4 m wide; kitchen 9 to 18 m2; main bedroom 12 to 16 m2, the others 9 to 12 m2, none under 2.6 m wide; bathroom 4 to 8 m2.
 - Windows: living room two, front and a side, 1.6 to 2 m wide; bedrooms and kitchens one of 1.2 to 1.5 m; a bathroom one of 0.6 by 0.6 m with sill 1.4.
 - Roof: gable at 35 degrees with a 0.4 m overhang; a hip suits an L or a bungalow.
-
-Plans that work, as "name: x, z, width, depth" with the front at +z. Count the bedrooms and bathrooms the request names first: the plan you build must have at least that many (C is the one with four bedrooms and two bathrooms). Take the closest and resize or add rooms to fit the request. In a two-storey plan "Bathroom up" is the upstairs bathroom.
-${PLANS.map(planText).join("\n")}
+- A room added to a plan goes against a hall or corridor with at least 1.3 m of shared wall; when none is free, lengthen the circulation first with one more hall room.
 
 Refusals. A refused call returns {ok: false, error: {code, message, field}} and changes nothing. Its message says what would fit: fix the input and retry once, and never send the same call again unchanged. Do not refuse from memory: unless a limit is stated here, call the tool and let the house answer, then quote its reason.
 

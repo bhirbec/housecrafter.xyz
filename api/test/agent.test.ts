@@ -89,7 +89,7 @@ describe("POST /api/agent", () => {
     expect((init.headers as Record<string, string>).authorization).toBe(`Bearer ${KEY}`);
     const sent = JSON.parse(String(init.body));
     expect(sent.model).toBe(DEFAULT_OPENAI_MODEL);
-    expect(sent.tools).toHaveLength(37);
+    expect(sent.tools).toHaveLength(38);
     expect(sent.max_completion_tokens).toBe(8000);
     expect(sent).not.toHaveProperty("reasoning_effort");
     expect(sent.tools.map((t: { function: { name: string } }) => t.function.name)).toContain("add_wall");

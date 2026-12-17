@@ -28,5 +28,7 @@ export {
 export type { Finish, LeafSolid, OpeningSolids, Part } from './solids.ts';
 export { ROOF_THICKNESS, roofArea, roofFootprint, roofRise, roofSolid, storeyBands } from './roof.ts';
 export type { GableEnd, PlanRect, RoofFootprint, RoofSolid, StoreyBand, Triangle } from './roof.ts';
+export { PLANS, PLAN_KEYS, planSteps } from './plans.ts';
+export type { Plan, PlanRoom, PlanStep } from './plans.ts';
 export { History, runAction } from './history.ts';
 export { deserialize, serialize } from './serialize.ts';

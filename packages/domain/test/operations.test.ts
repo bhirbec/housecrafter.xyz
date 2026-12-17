@@ -143,7 +143,7 @@ describe('windows by the room they light', () => {
 });
 
 describe('moving an opening, and taking a room off the plan', () => {
-  it('moves a door to the wall between two rooms, and a window to another side of its room, in one call each', () => {
+  it('moves a door to the wall between two rooms in one call', () => {
     let h = ok(cottage(), 'add_door', { between: ['Kitchen', 'Bathroom'] });
     const r = run(h, 'update_opening', { id: 'door_1', between: ['Kitchen', 'Living room'] });
     expect(r.ok && r.changes[0]!.text).toMatch(/^Moved door door_1 to wall wall_\d+, between (Living room \(room_1\) and Kitchen \(room_2\)|Kitchen \(room_2\) and Living room \(room_1\))$/);
@@ -152,10 +152,9 @@ describe('moving an opening, and taking a room off the plan', () => {
     expect(h.openings).toHaveLength(1);
     expect(refused(h, 'update_opening', { id: 'door_1', between: ['Kitchen', 'Bedroom'] }).message).toMatch(/share no wall/);
     h = ok(h, 'add_window', { roomId: 'Bedroom', side: 'back' });
-    const moved = ok(h, 'update_opening', { id: 'window_1', roomId: 'Bedroom', side: 'left' });
-    expect(moved.walls.find((w) => w.id === moved.openings[1]!.wallId)!.start.x).toBe(0);
     expect(refused(h, 'update_opening', { id: 'window_1', between: ['Bedroom', 'Hall'] }).code).toBe('invalid_input');
-    expect(refused(h, 'update_opening', { id: 'door_1', roomId: 'Bedroom' }).code).toBe('invalid_input');
+    // Resizing alone leaves a door where it is.
+    expect(ok(h, 'update_opening', { id: 'door_1', width: 1 }).openings[0]).toMatchObject({ wallId: h.openings[0]!.wallId, width: 1 });
   });
 
   it('moves a door to another wall and centres it there', () => {

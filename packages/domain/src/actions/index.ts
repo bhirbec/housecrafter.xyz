@@ -23,12 +23,14 @@ import {
   updateRoof,
   updateStair,
 } from './roof-stairs-fixtures.ts';
+import { startFromPlan } from './plans.ts';
 import { addRoom, deleteRoom, updateRoom } from './rooms.ts';
 import { addLevel, addWall, deleteLevel, deleteWall, updateLevel, updateWall } from './structure.ts';
 
 export type { Action, ActionContext } from './common.ts';
 
 const DEFINITIONS = [
+  startFromPlan,
   addLevel,
   updateLevel,
   deleteLevel,

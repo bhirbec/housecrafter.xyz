@@ -10,7 +10,8 @@
     "shots": "tsx src/shots.ts",
     "test": "vitest run",
     "typecheck": "tsc --noEmit",
-    "sheet": "tsx src/sheet.ts"
+    "sheet": "tsx src/sheet.ts",
+    "walk": "tsx src/walk.ts"
   },
   "devDependencies": {
     "@types/node": "^24.0.0",

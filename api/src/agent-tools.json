@@ -2,6 +2,46 @@
   {
     "type": "function",
     "function": {
+      "name": "start_from_plan",
+      "description": "Lay a whole house out on an empty plot in one call: rooms, a front door, a door for every room, windows, kitchen and bathroom fixtures and a roof, all through the same edits as by hand, so everything can be changed afterwards (rooms added or deleted, doors moved, materials applied). Plans: one_bedroom (one bedroom, 8 × 7 m: living room and kitchen at the front, bedroom and bathroom behind); two_bedrooms (two bedrooms, one bathroom, 9.5 × 9.5 m: entry hall between living room and kitchen, bedrooms off a corridor at the back); three_bedrooms (three bedrooms, one bathroom, 12 × 9.5 m: entry hall between living room and kitchen, bedrooms off a corridor at the back); four_bedrooms (four bedrooms, two bathrooms, 15 × 9.7 m: as three_bedrooms, with a fourth bedroom at the front); l_shaped (L-shaped, two bedrooms, one bathroom, 11 × 12 m: living room and kitchen in the front wing, bedrooms and bathroom in the wing behind, off one long hall); two_storeys (two storeys, three bedrooms, two bathrooms, 9 × 7.5 m: living room, kitchen, hall and bathroom downstairs; bedrooms, landing and bathroom upstairs). Refused once the plot has walls or rooms.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "plan": {
+            "type": "string",
+            "enum": [
+              "one_bedroom",
+              "two_bedrooms",
+              "three_bedrooms",
+              "four_bedrooms",
+              "l_shaped",
+              "two_storeys"
+            ]
+          },
+          "roof": {
+            "type": "string",
+            "enum": [
+              "flat",
+              "gable",
+              "hip"
+            ],
+            "description": "Default gable."
+          },
+          "material": {
+            "type": "string",
+            "description": "The roof covering, as set_roof takes it (\"slate\", \"thatch\"); the default otherwise."
+          }
+        },
+        "required": [
+          "plan"
+        ],
+        "additionalProperties": false
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
       "name": "add_level",
       "description": "Add a level (storey). By default it goes on top of the highest level.",
       "parameters": {
@@ -521,7 +561,7 @@
     "type": "function",
     "function": {
       "name": "update_opening",
-      "description": "Move or resize a door or window. To move a door, give `between` (the two rooms it should join, or a room and \"outdoors\" with `side`): \"the kitchen should open onto the living room\" is one call. To move a window, give `roomId` and `side`. Or give `wallId`. It is centred where it lands unless `offset` is given. `sill` is for windows only; `hinge` and `swing` for doors only.",
+      "description": "Resize a door or window, or move the one that exists (a second one is add_door or add_window). To move a door, give `between`, the two rooms it should join, or a room and \"outdoors\" with `side`: \"the kitchen should open onto the living room\" is one call. To move a window, give `wallId`. It is centred where it lands unless `offset` is given. To only resize, give neither. `sill` is for windows only; `hinge` and `swing` for doors only.",
       "parameters": {
         "type": "object",
         "properties": {
@@ -536,10 +576,6 @@
             },
             "minItems": 2,
             "description": "Doors: the two rooms (id or name) the door should join, or a room and \"outdoors\"."
-          },
-          "roomId": {
-            "type": "string",
-            "description": "Windows: the room (id or name) the window should light."
           },
           "side": {
             "type": "string",

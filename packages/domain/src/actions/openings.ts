@@ -182,7 +182,6 @@ export const addWindow = defineAction<WindowInput>({
 type OpeningPatch = {
   wallId?: string;
   between?: string[];
-  roomId?: string;
   side?: Compass;
   offset?: number;
   width?: number;
@@ -195,12 +194,11 @@ type OpeningPatch = {
 export const updateOpening = defineAction<{ id: string } & OpeningPatch>({
   name: 'update_opening',
   description:
-    'Move or resize a door or window. To move a door, give `between` (the two rooms it should join, or a room and "outdoors" with `side`): "the kitchen should open onto the living room" is one call. To move a window, give `roomId` and `side`. Or give `wallId`. It is centred where it lands unless `offset` is given. `sill` is for windows only; `hinge` and `swing` for doors only.',
+    'Resize a door or window, or move the one that exists (a second one is add_door or add_window). To move a door, give `between`, the two rooms it should join, or a room and "outdoors" with `side`: "the kitchen should open onto the living room" is one call. To move a window, give `wallId`. It is centred where it lands unless `offset` is given. To only resize, give neither. `sill` is for windows only; `hinge` and `swing` for doors only.',
   input_schema: S.object(
     {
       id: S.id('Door or window id.'),
       between: { type: 'array', items: { type: 'string' }, minItems: 2, description: 'Doors: the two rooms (id or name) the door should join, or a room and "outdoors".' },
-      roomId: S.id('Windows: the room (id or name) the window should light.'),
       side: sideField,
       wallId: S.id('Another wall to move the opening to.'),
       offset: offsetField,
@@ -212,21 +210,20 @@ export const updateOpening = defineAction<{ id: string } & OpeningPatch>({
     },
     ['id'],
   ),
-  apply(state, { id, between, roomId, side, ...patch }) {
+  apply(state, { id, between, side, ...patch }) {
     const opening = findById(state.openings, id, 'opening');
     if (isFailure(opening)) return opening;
     if (opening.kind === 'door' && patch.sill !== undefined) return fail('invalid_input', 'A door has no sill', 'sill');
     if (opening.kind === 'window' && (patch.hinge ?? patch.swing) !== undefined) {
       return fail('invalid_input', 'A window has no hinge or swing', patch.hinge ? 'hinge' : 'swing');
     }
-    if (opening.kind === 'door' && roomId !== undefined) return fail('invalid_input', 'A door is moved with between, not roomId', 'roomId');
-    if (opening.kind === 'window' && between !== undefined) return fail('invalid_input', 'A window is moved with roomId and side, not between', 'between');
+    if (opening.kind === 'window' && between !== undefined) return fail('invalid_input', 'A window is moved with wallId; between is for doors', 'between');
     const next = { ...opening, ...defined(patch) } as Opening;
     // Placed as a new one would be, with the opening itself out of the way.
     const without = { ...state, openings: state.openings.filter((o) => o.id !== id) };
     let moved = false;
-    if (between !== undefined || roomId !== undefined) {
-      const place = between ? doorPlace(without, { between, side, offset: patch.offset }, next.width) : windowPlace(without, { roomId, side, offset: patch.offset }, next.width);
+    if (between !== undefined) {
+      const place = doorPlace(without, { between, side, offset: patch.offset }, next.width);
       if (isFailure(place)) return place;
       next.wallId = place.wall.id;
       next.offset = place.offset;
