@@ -79,8 +79,22 @@ describe('doors by the rooms they join', () => {
     expect(e).toMatchObject({ code: 'conflict', field: 'between' });
     expect(e.message).toBe('Bedroom (room_3) and Kitchen (room_2) share no wall; Bedroom (room_3) touches Living room (room_1), outdoors, Hall (room_4)');
     expect(refused(h, 'add_door', { between: ['room_9', 'room_1'] }).message).toMatch(/No room room_9; the rooms are Living room \(room_1\), Kitchen \(room_2\)/);
+    expect(refused(h, 'add_door', { between: ['room_1', 'Living room'] }).message).toBe('between takes two different places');
     expect(refused(h, 'add_door', { between: ['room_1'] }).code).toBe('invalid_input');
     expect(refused(h, 'add_door', {}).message).toBe('Give either between or wallId');
+  });
+
+  it('takes a room by its name when only one room has it, and says what a deleted door joined', () => {
+    const byName = ok(h, 'add_door', { between: ['hall', 'Bathroom'] });
+    expect(rooms(byName, byName.openings[0]!)).toEqual(['room_4', 'room_5']);
+    const added = run(h, 'add_door', { between: ['Hall', 'Bedroom'] });
+    expect(added.ok && added.changes[0]!.text).toMatch(/^Added door door_1 \(0\.9 m\) in wall wall_\d+, between (Bedroom \(room_3\) and Hall \(room_4\)|Hall \(room_4\) and Bedroom \(room_3\))$/);
+    const gone = run(byName, 'delete_opening', { id: 'door_1' });
+    expect(gone.ok && gone.changes[0]!.text).toMatch(/^Deleted door door_1, which was between (Hall \(room_4\) and Bathroom \(room_5\)|Bathroom \(room_5\) and Hall \(room_4\))$/);
+    expect(ok(h, 'add_window', { roomId: 'kitchen', side: 'front' }).openings).toHaveLength(1);
+    expect(ok(h, 'add_fixture', { roomId: 'Bathroom', kind: 'wc' }).fixtures[0]!.roomId).toBe('room_5');
+    const twins = ok(h, 'add_room', { name: 'Hall', usage: 'hall', rect: { x: 8, z: 0, width: 2, depth: 3 } });
+    expect(refused(twins, 'add_door', { between: ['Hall', 'Bathroom'] }).message).toBe('2 rooms are called Hall: use an id (room_4, room_6)');
   });
 
   it('puts an entry door on the side of the house that is asked for', () => {
@@ -194,11 +208,19 @@ describe('materials', () => {
   });
 
   it('searches the catalogue by words, best match first, within a slot', () => {
-    const found = (input: unknown) => (run(h, 'list_materials', input) as { data: MaterialInfo[] }).data.map((m) => m.id);
+    const list = (input: unknown) => (run(h, 'list_materials', input) as { data: { materials: MaterialInfo[]; note?: string } }).data;
+    const found = (input: unknown) => list(input).materials.map((m) => m.id);
     expect(found({ search: 'red brick' })).toEqual(['Bricks059', 'Bricks105']);
     expect(found({ search: 'oak', slot: 'roomFloor' })).toEqual(['WoodFloor051']);
-    expect(found({ search: 'oak', slot: 'roof' })).toEqual([]);
+    expect(found({ search: 'pale blue', group: 'room_walls' })).toEqual(['Paint004']);
     expect(found({})).toHaveLength(catalogue.length);
+    expect(Object.keys(list({}).materials[0]!)).toEqual(['id', 'name', 'category', 'allowedSlots']);
+    // One call settles it: what was asked for exists, where it goes, and what goes on a roof instead.
+    expect(list({ search: 'oak', slot: 'roof' })).toEqual({
+      materials: [],
+      note: 'What matches "oak" cannot go on a roof: WoodFloor051 "Light oak strip floor" fits a room floor, a stair. Materials that do fit a roof: RoofingTiles003 "Rectangular slate roof". Searching again will not change this.',
+    });
+    expect(list({ search: 'marble' }).note).toMatch(/^Nothing in the catalogue matches "marble"\. Its categories are facade, interiorWall, woodFloor, roof, metal\.$/);
   });
 });
 

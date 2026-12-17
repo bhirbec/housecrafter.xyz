@@ -43,6 +43,8 @@ describe("agent turn", () => {
         { id: "c2", name: "add_wall", input: { start: { x: 0, z: 0 } } },
       ]),
       assistant("Added one 4 m wall."),
+      // Asked once about the refused call its answer passed over.
+      assistant("Added one 4 m wall. Not done: the second wall, which had no end point."),
     ];
     const fetchImpl = vi.fn(async (_url: RequestInfo | URL, _init?: RequestInit) => replies.shift()!);
 
@@ -58,7 +60,7 @@ describe("agent turn", () => {
     expect(JSON.parse(fetchImpl.mock.calls[1]![1]!.body as string).house).toContain("wall_");
 
     const lines = entries(result.messages);
-    expect(lines.map((l) => l.kind)).toEqual(["user", "action", "refused", "agent"]);
+    expect(lines.map((l) => l.kind)).toEqual(["user", "action", "refused", "agent", "check", "agent"]);
     expect(lines[1]!.text).toMatch(/^Added wall wall_/);
     expect(lines[2]!.text).toMatch(/^add_wall refused: invalid_input /);
     expect(lines[3]!.text).toBe("Added one 4 m wall.");

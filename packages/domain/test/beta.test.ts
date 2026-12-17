@@ -271,9 +271,9 @@ describe('roof, chimney, column, railing, fixtures', () => {
 describe('materials and checks', () => {
   it('lists the catalogue, filtered by slot', () => {
     const all = run(createHouse(), 'list_materials', {});
-    expect(all.ok && all.data).toHaveLength(2);
+    expect(all.ok && (all.data as { materials: unknown[] }).materials).toHaveLength(2);
     const floors = run(createHouse(), 'list_materials', { slot: 'roomFloor' });
-    expect(floors.ok && floors.data).toMatchObject([{ id: 'oak_floor', name: 'Oak floor' }]);
+    expect(floors.ok && floors.data).toMatchObject({ materials: [{ id: 'oak_floor', name: 'Oak floor' }] });
   });
 
   it('says in words why a material does not fit a surface', () => {

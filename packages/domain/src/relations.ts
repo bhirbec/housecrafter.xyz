@@ -42,6 +42,33 @@ export function wallsBetween(house: House, a: Id | null, b: Id | null, facing?: 
     .sort((p, q) => wallLength(q) - wallLength(p));
 }
 
+export const roomLabel = (room: Room) => `${room.name} (${room.id})`;
+
+/**
+ * The room an id or a name stands for. Models and people say "the kitchen" as readily as "room_2":
+ * a name is taken when exactly one room has it, whatever its case; otherwise the answer says which
+ * rooms there are.
+ */
+export function findRoom(house: House, idOrName: string): Room | { error: string } {
+  const byId = house.rooms.find((r) => r.id === idOrName);
+  if (byId) return byId;
+  const wanted = idOrName.trim().toLowerCase();
+  const named = house.rooms.filter((r) => r.name.trim().toLowerCase() === wanted);
+  if (named.length === 1) return named[0]!;
+  const rooms = house.rooms.map(roomLabel).join(', ') || 'none yet';
+  return { error: named.length > 1 ? `${named.length} rooms are called ${idOrName}: use an id (${named.map((r) => r.id).join(', ')})` : `No room ${idOrName}; the rooms are ${rooms}` };
+}
+
+/** What an opening's wall separates, as the house list names things: "Kitchen (room_2) and outdoors". */
+export function joins(house: House, wall: Wall): string {
+  return wallSides(house, wall)
+    .map((id) => {
+      const room = house.rooms.find((r) => r.id === id);
+      return room ? roomLabel(room) : OUTDOORS;
+    })
+    .join(' and ');
+}
+
 /** What `room` touches, as the house list names things: other rooms as "Name (id)", and "outdoors". */
 export function touching(house: House, room: Room): string[] {
   const seen = new Set<Id | null>();
@@ -52,6 +79,6 @@ export function touching(house: House, room: Room): string[] {
   seen.delete(room.id);
   return [...seen].map((id) => {
     const other = house.rooms.find((r) => r.id === id);
-    return other ? `${other.name} (${other.id})` : OUTDOORS;
+    return other ? roomLabel(other) : OUTDOORS;
   });
 }

@@ -79,6 +79,7 @@ export const CASES: Case[] = [
       return [
         ...rooms(house, { bedroom: 3, living: 1, kitchen: 1, bathroom: 1 }),
         check('every outdoor wall face is red brick', facade.length > 0 && facade.every((m) => m === 'Bricks059'), [...new Set(facade)].join(', ')),
+        check('no room is bricked indoors', house.rooms.every((r) => roomWallMaterials(house, r).every((m) => m !== 'Bricks059'))),
         check('slate roof', SLATE.includes(house.roofs[0]?.material ?? ''), house.roofs[0]?.material),
         check('oak floors', house.rooms.length > 0 && house.rooms.every((r) => OAK.includes(r.floorMaterial ?? '')), [...new Set(house.rooms.map((r) => r.floorMaterial))].join(', ')),
       ];

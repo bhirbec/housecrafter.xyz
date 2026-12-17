@@ -13,7 +13,7 @@ export type { ObjectSummary, SurfaceGroup } from './actions/materials-queries.ts
 export { designWarnings, wallSides } from './design.ts';
 export type { DesignWarning } from './design.ts';
 export { nearestOpeningOffset, openingSlots, wallClearance } from './openings.ts';
-export { COMPASS, OUTDOORS, boundaries, faceDirection, touching, wallsBetween } from './relations.ts';
+export { COMPASS, OUTDOORS, boundaries, faceDirection, findRoom, joins, roomLabel, touching, wallsBetween } from './relations.ts';
 export type { Boundary, Compass } from './relations.ts';
 export type { Span, WallClearance, WallJoint } from './openings.ts';
 export {

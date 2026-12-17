@@ -1,7 +1,7 @@
 import { wallLength } from '../geometry.ts';
 import { LIMITS, nextId } from '../house.ts';
 import { nearestOpeningOffset, openingSlots } from '../openings.ts';
-import { COMPASS, OUTDOORS, boundaries, faceDirection, touching, wallsBetween, type Compass } from '../relations.ts';
+import { COMPASS, OUTDOORS, boundaries, faceDirection, findRoom, joins, roomLabel as named, touching, wallsBetween, type Compass } from '../relations.ts';
 import type { ActionFailure, Door, House, Opening, Room, Wall, Window } from '../types.ts';
 import { S, commit, defineAction, defined, fail, findById, isFailure, m, replace } from './common.ts';
 
@@ -22,7 +22,6 @@ function firstFit(state: House, walls: Wall[], width: number, offset: number | u
   return null;
 }
 
-const named = (room: Room) => `${room.name} (${room.id})`;
 const pieces = (walls: Wall[]) => walls.map((w) => `${w.id} ${m(wallLength(w))}`).join(', ');
 
 /** Says how wide an opening the walls could still take, when that is at least `least`. */
@@ -51,10 +50,11 @@ function doorPlace(state: House, input: DoorInput, width: number): { wall: Wall;
   if (ends.length !== 2 || ends[0] === ends[1]) return fail('invalid_input', `between takes two different places: two room ids, or a room id and "${OUTDOORS}"`, 'between');
   const rooms: (Room | null)[] = [];
   for (const id of ends) {
-    const room = id === OUTDOORS ? null : state.rooms.find((r) => r.id === id);
-    if (room === undefined) return fail('not_found', `No room ${id}; the rooms are ${state.rooms.map(named).join(', ') || 'none yet'}`, 'between');
+    const room = id.trim().toLowerCase() === OUTDOORS ? null : findRoom(state, id);
+    if (room && 'error' in room) return fail('not_found', room.error, 'between');
     rooms.push(room);
   }
+  if (rooms[0] === rooms[1]) return fail('invalid_input', 'between takes two different places', 'between');
   const [a, b] = rooms as [Room | null, Room | null];
   const inside = (a ?? b)!;
   const what = `${a ? named(a) : OUTDOORS} and ${b ? named(b) : OUTDOORS}`;
@@ -76,7 +76,7 @@ export const addDoor = defineAction<DoorInput>({
   description:
     'Cut a door into a wall. Say where with `between`: two room ids for a door from one room to the other, or a room id and "outdoors" for an entry door (add `side` to choose the front, back, left or right of the house); the house finds the wall and centres the door. Or give `wallId`, with `offset` to place it: it must fit inside the wall, 0.2 m clear of its corners and of any wall joining it, and 0.1 m from other openings.',
   input_schema: S.object({
-    between: { type: 'array', items: { type: 'string' }, minItems: 2, description: 'Two room ids, or a room id and "outdoors". Use instead of wallId.' },
+    between: { type: 'array', items: { type: 'string' }, minItems: 2, description: 'Two rooms (id, or name when only one room has it), or a room and "outdoors". Use instead of wallId.' },
     side: sideField,
     wallId: S.id('Wall the door is cut into. Use instead of between.'),
     offset: offsetField,
@@ -109,7 +109,7 @@ export const addDoor = defineAction<DoorInput>({
     return commit(
       state,
       { ...state, openings: [...state.openings, door] },
-      [{ text: `Added door ${door.id} (${m(door.width)}) in wall ${wall.id}${input.between ? `, between ${input.between.join(' and ')}` : ''}`, ids: [door.id] }],
+      [{ text: `Added door ${door.id} (${m(door.width)}) in wall ${wall.id}, between ${joins(state, wall)}`, ids: [door.id] }],
       [door.id],
     );
   },
@@ -122,7 +122,7 @@ export const addWindow = defineAction<WindowInput>({
   description:
     'Cut a window into a wall. Say where with `roomId`: the house picks an outdoor wall of that room (on `side` when given: front, back, left or right of the house; else its longest one still without a window) and centres the window. Or give `wallId`, with `offset` to place it: it must fit inside the wall and below its top, 0.2 m clear of its corners and of any wall joining it, and 0.1 m from other openings.',
   input_schema: S.object({
-    roomId: S.id('Room the window lights. Use instead of wallId.'),
+    roomId: S.id('Room the window lights: its id, or its name when only one room has it. Use instead of wallId.'),
     side: sideField,
     wallId: S.id('Wall the window is cut into. Use instead of roomId.'),
     offset: offsetField,
@@ -133,8 +133,8 @@ export const addWindow = defineAction<WindowInput>({
     const width = input.width ?? 1.2;
     let place: { wall: Wall; offset: number } | null;
     if (input.roomId) {
-      const room = state.rooms.find((r) => r.id === input.roomId);
-      if (!room) return fail('not_found', `No room ${input.roomId}; the rooms are ${state.rooms.map(named).join(', ') || 'none yet'}`, 'roomId');
+      const room = findRoom(state, input.roomId);
+      if ('error' in room) return fail('not_found', room.error, 'roomId');
       const outdoor = wallsBetween(state, room.id, null);
       if (outdoor.length === 0) return fail('conflict', `${named(room)} has no wall facing outdoors, so it cannot have a window`, 'roomId');
       const walls = input.side ? wallsBetween(state, room.id, null, input.side) : outdoor;
@@ -169,7 +169,7 @@ export const addWindow = defineAction<WindowInput>({
     return commit(
       state,
       { ...state, openings: [...state.openings, win] },
-      [{ text: `Added window ${win.id} (${m(win.width)}) in wall ${wall.id}`, ids: [win.id] }],
+      [{ text: `Added window ${win.id} (${m(win.width)}) in wall ${wall.id}, ${input.roomId ? `lighting ${input.roomId}` : `between ${joins(state, wall)}`}`, ids: [win.id] }],
       [win.id],
     );
   },
@@ -220,10 +220,9 @@ export const deleteOpening = defineAction<{ id: string }>({
   apply(state, { id }) {
     const opening = findById(state.openings, id, 'opening');
     if (isFailure(opening)) return opening;
-    return commit(
-      state,
-      { ...state, openings: state.openings.filter((o) => o.id !== id) },
-      [{ text: `Deleted ${opening.kind} ${id}`, ids: [id] }],
-    );
+    const wall = state.walls.find((w) => w.id === opening.wallId);
+    // Says what it joined: asked to move the kitchen's door, gpt-5.4-mini deleted the bathroom's and could not tell.
+    const where = wall ? `, which was between ${joins(state, wall)}` : '';
+    return commit(state, { ...state, openings: state.openings.filter((o) => o.id !== id) }, [{ text: `Deleted ${opening.kind} ${id}${where}`, ids: [id] }]);
   },
 });

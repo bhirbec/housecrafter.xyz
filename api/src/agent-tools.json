@@ -409,7 +409,7 @@
               "type": "string"
             },
             "minItems": 2,
-            "description": "Two room ids, or a room id and \"outdoors\". Use instead of wallId."
+            "description": "Two rooms (id, or name when only one room has it), or a room and \"outdoors\". Use instead of wallId."
           },
           "side": {
             "type": "string",
@@ -473,7 +473,7 @@
         "properties": {
           "roomId": {
             "type": "string",
-            "description": "Room the window lights. Use instead of wallId."
+            "description": "Room the window lights: its id, or its name when only one room has it. Use instead of wallId."
           },
           "side": {
             "type": "string",
@@ -828,7 +828,7 @@
         "properties": {
           "roomId": {
             "type": "string",
-            "description": "Room id."
+            "description": "Room id, or its name when only one room has it."
           },
           "kind": {
             "type": "string",
@@ -1406,7 +1406,7 @@
     "type": "function",
     "function": {
       "name": "list_materials",
-      "description": "List the material catalogue as {id, name, category, allowedSlots}. Narrow it with `slot` (only materials allowed there) and `search` (words of a name or category: \"slate\", \"red brick\", \"oak\"), best matches first.",
+      "description": "List the material catalogue as {materials: [{id, name, category, allowedSlots}], note?}. Narrow it with `slot` or `group` (only materials that may go there) and `search` (words of a name or category: \"slate\", \"red brick\", \"oak\"), best matches first. When nothing that matches fits the surface, `note` says what does match and where it fits, and what fits the surface instead: one call answers the question.",
       "parameters": {
         "type": "object",
         "properties": {
@@ -1426,7 +1426,20 @@
               "railing",
               "chimney"
             ],
-            "description": "Only materials allowed on this slot."
+            "description": "Only materials allowed on this slot of apply_material."
+          },
+          "group": {
+            "type": "string",
+            "enum": [
+              "facade",
+              "room_walls",
+              "floors",
+              "ceilings",
+              "door_leaves",
+              "door_frames",
+              "window_frames"
+            ],
+            "description": "Only materials allowed on this group of apply_material_to_group. Use instead of slot."
           },
           "search": {
             "type": "string",
@@ -1488,7 +1501,7 @@
     "type": "function",
     "function": {
       "name": "apply_material_to_group",
-      "description": "Put one material on every surface of a kind: facade (every wall face that looks outdoors, and the gables above them), room_walls (wall faces looking into rooms), floors, ceilings, door_leaves, door_frames, window_frames. With roomId only that room’s surfaces (for facade: the outdoor faces of that room’s walls). \"A brick house\" is facade; \"paint the kitchen blue\" is room_walls with the kitchen’s id.",
+      "description": "Put one material on every surface of a kind: facade (every wall face that looks outdoors, and the gables above them), room_walls (wall faces looking into rooms), floors, ceilings, door_leaves, door_frames, window_frames. With roomId only that room’s surfaces (for facade: the outdoor faces of that room’s walls). \"A brick house\" or \"a house in stone\" is facade alone: the rooms keep their plaster. \"Paint the kitchen blue\" is room_walls with the kitchen’s id.",
       "parameters": {
         "type": "object",
         "properties": {
@@ -1510,7 +1523,7 @@
           },
           "roomId": {
             "type": "string",
-            "description": "Only this room’s surfaces."
+            "description": "Only this room’s surfaces: its id, or its name when only one room has it."
           }
         },
         "required": [

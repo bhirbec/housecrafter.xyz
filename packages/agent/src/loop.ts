@@ -3,10 +3,10 @@ import {
   boundaries,
   designWarnings,
   faceDirection,
+  joins,
   roomPolygon,
   summarize,
   validateHouse,
-  type ActionError,
   type ActionResult,
   type History,
   type House,
@@ -86,7 +86,7 @@ export function houseTotals(house: House): string {
 /**
  * The house as the model sees it every round, one object per line. Walls carry their ends, length,
  * the rooms either side and, on an outdoor wall, the side of the house they are on; openings their
- * wall and span; rooms their extent, floor area and what they touch. `add_room` splits shared walls,
+ * wall, what they join and their span; rooms their extent, floor area and what they touch. `add_room` splits shared walls,
  * so an id the model remembers from an earlier round can be a shorter piece by now.
  */
 export function houseSummary(history: History): string {
@@ -108,7 +108,11 @@ export function houseSummary(history: History): string {
       return ` from (${n(w.start.x)}, ${n(w.start.z)}) to (${n(w.end.x)}, ${n(w.end.z)}), length ${n(length)} m${between}`;
     }
     const o = house.openings.find((x) => x.id === id);
-    if (o) return ` in ${o.wallId} at ${n(o.offset)}–${n(o.offset + o.width)} m from its start, ${n(o.width)} × ${n(o.height)} m`;
+    if (o) {
+      // What a door joins is what telling one door from another turns on.
+      const host = house.walls.find((x) => x.id === o.wallId);
+      return ` in ${o.wallId}${host ? `, between ${joins(house, host)},` : ''} at ${n(o.offset)}–${n(o.offset + o.width)} m from its start, ${n(o.width)} × ${n(o.height)} m`;
+    }
     const r = house.rooms.find((x) => x.id === id);
     if (r) {
       const poly = roomPolygon(house, r) ?? [];
@@ -139,8 +143,12 @@ export function houseSummary(history: History): string {
   return lines.join('\n');
 }
 
+// Said where the model decides what to do next: gpt-5.4-mini, refused a 5 m door, added a 1.2 m one although the prompt forbids it.
+const LIMIT_HINT = 'If the user asked for exactly this, it cannot be done: do not do something smaller or different instead, answer "Not done:" with this reason. If the value was your own choice, correct it.';
+const LIMITS_OF_THE_HOUSE = new Set(['out_of_range', 'unsupported']);
+
 function toolResult(result: ActionResult): ToolResult {
-  if (!result.ok) return { ok: false, error: result.error };
+  if (!result.ok) return { ok: false, error: result.error, ...(LIMITS_OF_THE_HOUSE.has(result.error.code) ? { hint: LIMIT_HINT } : {}) };
   const out: ToolResult = { ok: true, changes: result.changes };
   if (result.select) out.select = result.select;
   if (result.data !== undefined) out.data = result.data;
@@ -197,10 +205,13 @@ export async function runTurn(options: TurnOptions): Promise<TurnResult> {
   const known = new Set(houseGaps(before).map((g) => g.text));
   const whole = wantsWholeHouse(before, options.prompt);
   let select: Id[] | undefined;
-  // Refusals no later call of the same action has made good, oldest first.
-  let pending: { name: string; text: string; retryable: boolean }[] = [];
-  // Every refused call of the turn, by name and input, with the reason it was given.
-  const refusedCalls = new Map<string, string>();
+  // Refusals no later call of the same action has made good, oldest first; `shown` once the model has been sent back to them.
+  let pending: { name: string; text: string; retryable: boolean; shown: boolean }[] = [];
+  // Every call of the turn, by name and input, with what the house answered.
+  const answered = new Map<string, string>();
+  // Numbers the person wrote: a value among them that the house refuses is theirs, not the model's to trade down.
+  const asked = new Set((options.prompt.match(/\d+(?:[.,]\d+)?/g) ?? []).map((v) => Number(v.replace(',', '.'))));
+  const refusedAsks = new Map<string, { value: number; reason: string }>();
   let corrections = 0;
   let repeats = 0;
   let empty = false;
@@ -243,14 +254,19 @@ export async function runTurn(options: TurnOptions): Promise<TurnResult> {
         // An answer that already says what was not done is the honest end of the turn: pressing it to retry
         // got a 1.2 m door passed off as the 5 m one that was asked for.
         const admitted = /\bnot done\b/i.test(reply.message.content);
-        const refused = admitted ? [] : pending.filter((p) => p.retryable);
+        const refused = admitted ? [] : pending.filter((p) => !p.shown);
         // An edit is shown what it newly opened once, to mend or to own; a whole house is held to all of it.
         const gaps = refused.length || admitted || (!whole && sideEffectsShown) ? [] : opened().filter((g) => whole || COLLATERAL.has(g.kind)).map((g) => g.text);
         if ((refused.length === 0 && gaps.length === 0) || corrections >= MAX_CORRECTIONS) return finish('done');
         corrections++;
-        if (refused.length) {
+        if (refused.some((p) => p.retryable)) {
           sendBack(
             `Your last tool round left ${refused.length} refused edit(s) unresolved: ${refused.map((p) => p.text).join('; ')}. The house list has every wall's real ends and length and what each room touches. Retry each where it fits (add_door with between, add_window with roomId find the wall for you), or say exactly which could not be done and why. Do not offer to continue later.`,
+          );
+        } else if (refused.length) {
+          // Nothing to retry, but an answer that passes over a refusal reads as "all done".
+          sendBack(
+            `Your answer passes over ${refused.length} edit(s) the house refused: ${refused.map((p) => p.text).join('; ')}. If the request needed them, end your answer with a "Not done:" line that says which and why. If they were not needed, answer again without them.`,
           );
         } else if (whole) {
           sendBack(
@@ -263,25 +279,46 @@ export async function runTurn(options: TurnOptions): Promise<TurnResult> {
           );
         }
         // Named once: a refusal the model answers in words instead of retrying stays in `pending` for the report.
-        pending = pending.map((p) => ({ ...p, retryable: false }));
+        pending = pending.map((p) => ({ ...p, shown: true }));
         continue;
       }
       for (const call of calls) {
-        let result = execute(history, call);
-        if (!result.ok) {
-          const key = `${call.name} ${JSON.stringify(call.input)}`;
+        const key = `${call.name} ${JSON.stringify(call.input)}`;
+        const input = typeof call.input === 'object' && call.input !== null ? (call.input as Record<string, unknown>) : {};
+        // The house refused the person's own figure: the same edit with another figure is not what they asked for.
+        const traded = Object.entries(input).flatMap(([field, value]) => {
+          const ask = refusedAsks.get(`${call.name}.${field}`);
+          return ask && typeof value === 'number' && value !== ask.value ? [{ field, value, ask }] : [];
+        })[0];
+        let result: ToolResult = traded
+          ? {
+              ok: false,
+              error: {
+                code: 'conflict',
+                field: traded.field,
+                message: `The user asked for ${traded.field} ${traded.ask.value}, which the house refused (${traded.ask.reason}). Doing it with ${traded.field} ${traded.value} instead is not what was asked: answer "Not done:" with the house's reason, and offer ${traded.value} without doing it.`,
+              },
+            }
+          : execute(history, call);
+        const answer = JSON.stringify(result);
+        if (answered.get(key) === answer) {
+          // The same call with the same answer: nothing will change by asking again.
+          repeats++;
+          result = result.ok
+            ? { ...result, note: 'You made this exact call before and got this exact answer. It will not change: decide with what you have.' }
+            : { ...result, error: { ...result.error, message: `${result.error.message} (refused before and sent again unchanged: change the call, or say what was not done)` } };
+        } else if (!result.ok && !traded) {
           const text = `${call.name} ${result.error.message}`;
-          if (refusedCalls.get(key) === result.error.message) {
-            repeats++;
-            result = { ok: false, error: { ...result.error, message: `${result.error.message} (refused before and sent again unchanged: change the call, or say what was not done)` } };
-          } else if (!pending.some((p) => p.text === text)) {
-            pending.push({ name: call.name, text, retryable: RETRYABLE.has(result.error.code) });
+          if (!pending.some((p) => p.text === text)) pending.push({ name: call.name, text, retryable: RETRYABLE.has(result.error.code), shown: false });
+          const value = result.error.field ? input[result.error.field] : undefined;
+          if (result.error.code === 'out_of_range' && typeof value === 'number' && asked.has(value)) {
+            refusedAsks.set(`${call.name}.${result.error.field}`, { value, reason: result.error.message });
           }
-          refusedCalls.set(key, refusedCalls.get(key) ?? errorText(result.error));
-        } else if (result.changes.length) {
+        } else if (result.ok && result.changes.length) {
           const made = pending.findIndex((p) => p.name === call.name);
           if (made >= 0) pending.splice(made, 1);
         }
+        answered.set(key, answer);
         if (result.ok && result.select) select = result.select;
         messages.push({ role: 'tool', toolCallId: call.id, name: call.name, content: JSON.stringify(result) });
       }
@@ -291,9 +328,4 @@ export async function runTurn(options: TurnOptions): Promise<TurnResult> {
   } finally {
     history.endGroup();
   }
-}
-
-/** The house's own reason for a refusal, without what the loop adds to it. */
-function errorText(error: ActionError): string {
-  return error.message.replace(/ \(refused before and sent again unchanged.*$/, '');
 }

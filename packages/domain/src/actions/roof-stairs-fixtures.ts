@@ -1,6 +1,7 @@
 import { convexOverlap, rectangleCorners, wallLength } from '../geometry.ts';
 import { LIMITS, levelsByElevation, nextId, roofLevel } from '../house.ts';
 import type { ActionResult, Change, Fixture, FixtureKind, House, Point2, Roof, Room, Size3, Stair } from '../types.ts';
+import { findRoom } from '../relations.ts';
 import { roomPolygon } from '../validate.ts';
 import { FIXTURE_KINDS, ROOF_SHAPES } from '../types.ts';
 import { S, commit, defineAction, defined, fail, findById, isFailure, replace } from './common.ts';
@@ -210,12 +211,12 @@ export const addFixture = defineAction<{ roomId: string; kind: FixtureKind } & F
   description:
     'Add fixed kitchen or bathroom equipment to a room: countertop, sink, cabinet (tall built-in), washbasin, shower, bathtub or wc. Leave out position (and rotation) to stand it with its back against a free stretch of the room’s walls. A given footprint must be inside the room, clear of every wall and of other fixtures; at rotation 0 its back is towards -Z.',
   input_schema: S.object(
-    { roomId: S.id('Room id.'), kind: { type: 'string', enum: FIXTURE_KINDS }, ...fixtureFields },
+    { roomId: S.id('Room id, or its name when only one room has it.'), kind: { type: 'string', enum: FIXTURE_KINDS }, ...fixtureFields },
     ['roomId', 'kind'],
   ),
   apply(state, input) {
-    const room = findById(state.rooms, input.roomId, 'room', 'roomId');
-    if (isFailure(room)) return room;
+    const room = findRoom(state, input.roomId);
+    if ('error' in room) return fail('not_found', room.error, 'roomId');
     const size = { ...FIXTURE_SIZES[input.kind], ...defined(input.size ?? {}) };
     const id = nextId(state, 'fixture');
     const at = (position: Point2, rotation: number): ActionResult => {

@@ -10,9 +10,15 @@ import type {} from '../../../api/src/auth.ts';
 import { loadConfig } from '../../../api/src/config.ts';
 import type { Driver, RoundUsage } from './types.ts';
 
-/** USD per million tokens. Checked against OpenAI's model pages on the date given; a model not listed here is not called. */
+/**
+ * USD per million tokens, standard tier, read from https://developers.openai.com/api/docs/pricing on the
+ * date given. A model not listed here is not called: add it with the date its price was read.
+ */
 export const PRICES: Record<string, { input: number; cached: number; output: number; checked: string }> = {
   'gpt-5.4-mini': { input: 0.75, cached: 0.075, output: 4.5, checked: '2026-12-16' },
+  'gpt-5.4-nano': { input: 0.2, cached: 0.02, output: 1.25, checked: '2026-12-16' },
+  'gpt-5.4': { input: 2.5, cached: 0.25, output: 15, checked: '2026-12-16' },
+  'gpt-5.6-luna': { input: 0.2, cached: 0.02, output: 1.2, checked: '2026-12-16' },
 };
 
 /** What the output of one round may cost at most: the route leaves the reply's length to the model, the suite does not. */
@@ -82,7 +88,7 @@ export async function openaiDriver(options: OpenAIOptions): Promise<Driver> {
   await app.register(agentRoutes(config, metered), { prefix: '/api' });
 
   return {
-    label: `openai:${model}`,
+    label: `openai:${model}${process.env.OPENAI_REASONING_EFFORT ? `/${process.env.OPENAI_REASONING_EFFORT}` : ''}`,
     rounds,
     async send(request: AgentRequest): Promise<AgentReply> {
       const res = await app.inject({ method: 'POST', url: '/api/agent', payload: request });

@@ -1,5 +1,5 @@
-import { SURFACE_SLOTS, checkMaterial, closestMaterials, findMaterial, type MaterialInfo, type SurfaceSlot } from '../materials.ts';
-import { boundaries } from '../relations.ts';
+import { SLOT_LABELS, SURFACE_SLOTS, checkMaterial, closestMaterials, findMaterial, type MaterialInfo, type SurfaceSlot } from '../materials.ts';
+import { boundaries, findRoom } from '../relations.ts';
 import { designWarnings } from '../design.ts';
 import { OBJECT_TYPES } from '../types.ts';
 import type { House, Id, MaterialRef, ObjectType } from '../types.ts';
@@ -98,6 +98,17 @@ const GROUP_LABELS: Record<SurfaceGroup, string> = {
   window_frames: 'window frame',
 };
 
+/** The slot each group's surfaces are, for checking a material against a group with nothing in it yet. */
+const GROUP_SLOTS: Record<SurfaceGroup, SurfaceSlot> = {
+  facade: 'wallLeft',
+  room_walls: 'wallLeft',
+  floors: 'roomFloor',
+  ceilings: 'roomCeiling',
+  door_leaves: 'doorLeaf',
+  door_frames: 'openingFrame',
+  window_frames: 'openingFrame',
+};
+
 /** The surfaces of `group`, each as the target and slot `apply_material` takes; `roomId` keeps those of one room. */
 export function groupSurfaces(house: House, group: SurfaceGroup, roomId?: Id): { target: Id; slot: SurfaceSlot }[] {
   const rooms = house.rooms.filter((r) => !roomId || r.id === roomId);
@@ -122,23 +133,24 @@ export function groupSurfaces(house: House, group: SurfaceGroup, roomId?: Id): {
 export const applyMaterialToGroup = defineAction<{ group: SurfaceGroup; materialId: MaterialRef; roomId?: Id }>({
   name: 'apply_material_to_group',
   description:
-    'Put one material on every surface of a kind: facade (every wall face that looks outdoors, and the gables above them), room_walls (wall faces looking into rooms), floors, ceilings, door_leaves, door_frames, window_frames. With roomId only that room’s surfaces (for facade: the outdoor faces of that room’s walls). "A brick house" is facade; "paint the kitchen blue" is room_walls with the kitchen’s id.',
+    'Put one material on every surface of a kind: facade (every wall face that looks outdoors, and the gables above them), room_walls (wall faces looking into rooms), floors, ceilings, door_leaves, door_frames, window_frames. With roomId only that room’s surfaces (for facade: the outdoor faces of that room’s walls). "A brick house" or "a house in stone" is facade alone: the rooms keep their plaster. "Paint the kitchen blue" is room_walls with the kitchen’s id.',
   input_schema: S.object(
     {
       group: { type: 'string', enum: SURFACE_GROUPS },
       materialId: { type: 'string', description: 'Material id (or its exact name) from the catalogue.' },
-      roomId: S.id('Only this room’s surfaces.'),
+      roomId: S.id('Only this room’s surfaces: its id, or its name when only one room has it.'),
     },
     ['group', 'materialId'],
   ),
   apply(state, { group, materialId, roomId }, ctx) {
     if (!ctx.materials) return fail('unsupported', 'No material catalogue is loaded', 'materialId');
-    const room = roomId === undefined ? undefined : state.rooms.find((r) => r.id === roomId);
-    if (roomId !== undefined && !room) return fail('not_found', `No room ${roomId}`, 'roomId');
-    const surfaces = groupSurfaces(state, group, roomId);
+    const found = roomId === undefined ? undefined : findRoom(state, roomId);
+    if (found && 'error' in found) return fail('not_found', found.error, 'roomId');
+    const room = found;
+    const surfaces = groupSurfaces(state, group, room?.id);
     const material = findMaterial(ctx.materials, materialId);
     // Checked on the group's slot even with nothing to cover, so a material that cannot go there is refused for that reason.
-    const slot: SurfaceSlot = surfaces[0]?.slot ?? ({ facade: 'wallLeft', room_walls: 'wallLeft', floors: 'roomFloor', ceilings: 'roomCeiling', door_leaves: 'doorLeaf', door_frames: 'openingFrame', window_frames: 'openingFrame' } as const)[group];
+    const slot: SurfaceSlot = surfaces[0]?.slot ?? GROUP_SLOTS[group];
     const err = checkMaterial(ctx.materials, material?.id ?? materialId, slot);
     if (err) return { ok: false, error: err };
     const where = room ? ` of ${room.name} (${room.id})` : '';
@@ -213,17 +225,34 @@ export const validateHouseAction = defineAction<Record<string, never>>({
   },
 });
 
-export const listMaterials = defineAction<{ slot?: SurfaceSlot; search?: string }>({
+/** What `list_materials` returns for one material: enough to choose and apply it, nothing a renderer adds. */
+const listed = (mat: MaterialInfo): MaterialInfo => ({ id: mat.id, name: mat.name, category: mat.category, allowedSlots: mat.allowedSlots });
+
+export const listMaterials = defineAction<{ slot?: SurfaceSlot; group?: SurfaceGroup; search?: string }>({
   name: 'list_materials',
   description:
-    'List the material catalogue as {id, name, category, allowedSlots}. Narrow it with `slot` (only materials allowed there) and `search` (words of a name or category: "slate", "red brick", "oak"), best matches first.',
+    'List the material catalogue as {materials: [{id, name, category, allowedSlots}], note?}. Narrow it with `slot` or `group` (only materials that may go there) and `search` (words of a name or category: "slate", "red brick", "oak"), best matches first. When nothing that matches fits the surface, `note` says what does match and where it fits, and what fits the surface instead: one call answers the question.',
   input_schema: S.object({
-    slot: { type: 'string', enum: SURFACE_SLOTS, description: 'Only materials allowed on this slot.' },
+    slot: { type: 'string', enum: SURFACE_SLOTS, description: 'Only materials allowed on this slot of apply_material.' },
+    group: { type: 'string', enum: SURFACE_GROUPS, description: 'Only materials allowed on this group of apply_material_to_group. Use instead of slot.' },
     search: { type: 'string', description: 'Words to look for in names and categories.' },
   }),
-  apply: (state, { slot, search }, ctx) => {
-    const all = [...(ctx.materials?.values() ?? [])];
-    const found = search?.trim() && ctx.materials ? closestMaterials(ctx.materials, search, slot, all.length) : all.filter((mat) => !slot || mat.allowedSlots.includes(slot));
-    return read(state, found);
+  apply: (state, { slot, group, search }, ctx) => {
+    if (!ctx.materials) return read(state, { materials: [], note: 'No material catalogue is loaded.' });
+    const where = slot ?? (group ? GROUP_SLOTS[group] : undefined);
+    const all = [...ctx.materials.values()];
+    const fits = (mat: MaterialInfo) => !where || mat.allowedSlots.includes(where);
+    if (!search?.trim()) return read(state, { materials: all.filter(fits).map(listed) });
+    const matches = closestMaterials(ctx.materials, search, undefined, all.length);
+    const found = matches.filter(fits);
+    if (found.length) return read(state, { materials: found.map(listed) });
+    const quote = (mat: MaterialInfo) => `${mat.id} "${mat.name}"`;
+    const names = (list: MaterialInfo[]) => list.slice(0, 6).map(quote).join(', ');
+    if (!where) return read(state, { materials: [], note: `Nothing in the catalogue matches "${search}". Its categories are ${[...new Set(all.map((mat) => mat.category))].join(', ')}.` });
+    const surface = SLOT_LABELS[where];
+    const elsewhere = matches.length
+      ? `What matches "${search}" cannot go on ${surface}: ${matches.slice(0, 4).map((mat) => `${quote(mat)} fits ${[...new Set(mat.allowedSlots.map((s) => SLOT_LABELS[s]))].join(', ')}`).join('; ')}.`
+      : `Nothing in the catalogue matches "${search}".`;
+    return read(state, { materials: [], note: `${elsewhere} Materials that do fit ${surface}: ${names(all.filter(fits))}. Searching again will not change this.` });
   },
 });

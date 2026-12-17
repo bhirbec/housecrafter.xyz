@@ -26,6 +26,7 @@ describe('runTurn', () => {
       { role: 'assistant', content: '', toolCalls: [call('c1', 'add_wall', wall), call('c2', 'add_wall', { start: { x: 0, z: 0 } })] },
       { role: 'assistant', content: '', toolCalls: [call('c3', 'add_wall', { start: { x: 4, z: 0 }, end: { x: 4, z: 3 } }), call('c4', 'no_such_tool', {})] },
       { role: 'assistant', content: 'Two walls added.' },
+      { role: 'assistant', content: 'Two walls added.' },
     ]);
 
     const turn = await runTurn({ history, messages: [], prompt: 'Two walls please', send });
@@ -38,8 +39,9 @@ describe('runTurn', () => {
     expect(tools[1].error.code).toBe('invalid_input');
     expect(tools[3].error.code).toBe('unsupported');
 
-    // The model saw the refusal and the house after the first round.
-    expect(requests).toHaveLength(3);
+    // The model saw the refusal and the house after the first round, and was asked once about the refusal its answer passed over.
+    expect(requests).toHaveLength(4);
+    expect(requests[3]!.messages.at(-1)).toMatchObject({ role: 'user', content: expect.stringContaining('Your answer passes over 1 edit(s) the house refused: no_such_tool') });
     expect(requests[1]!.messages.at(-1)).toMatchObject({ role: 'tool', toolCallId: 'c2' });
     expect(requests[1]!.house).toContain('wall_');
     expect(turn.messages.at(-1)).toEqual({ role: 'assistant', content: 'Two walls added.' });
@@ -54,6 +56,7 @@ describe('runTurn', () => {
     const { send } = scripted([
       { role: 'assistant', content: '', toolCalls: [call('c1', 'constructor', {}), call('c2', '__proto__', {})] },
       { role: 'assistant', content: 'Sorry.' },
+      { role: 'assistant', content: 'Not done: those are not tools.' },
     ]);
     const turn = await runTurn({ history, messages: [], prompt: 'x', send });
     expect(turn.stop).toBe('done');
@@ -288,5 +291,59 @@ describe('runTurn', () => {
     expect(list).toContain('Totals: 1 storey, 2 rooms (1 living, 1 kitchen), 1 door (1 from outdoors), 1 window, 0 fixtures, a hip roof.');
     expect(list).toContain('Open checks:\n- Kitchen (room_2) has no door');
     expect(houseTotals(history.state)).toMatch(/^1 storey, 2 rooms/);
+  });
+
+  it('stops a model that keeps asking the same question, and tells it the answer will not change', async () => {
+    const history = new History(actions, createHouse());
+    history.apply('add_room', { rect: { x: 0, z: 0, width: 4, depth: 4 } });
+    const ask = () => ({ role: 'assistant' as const, content: '', toolCalls: [call('c', 'list_objects', { type: 'roof' })] });
+    const { send, requests } = scripted(Array.from({ length: MAX_REPEATS + 2 }, ask));
+    const turn = await runTurn({ history, messages: [], prompt: 'What roof is there?', send });
+    expect(turn.stop).toBe('stalled');
+    expect(requests).toHaveLength(MAX_REPEATS + 1);
+    const results = turn.messages.filter((m) => m.role === 'tool').map((m) => JSON.parse(m.content));
+    expect(results[0].note).toBeUndefined();
+    expect(results[1].note).toMatch(/It will not change/);
+    expect(turn.unresolved).toEqual([]);
+  });
+
+  it('does not let a refused figure the person gave be traded for one the house accepts', async () => {
+    const history = new History(actions, createHouse());
+    history.apply('add_room', { rect: { x: 0, z: 0, width: 6, depth: 4 } });
+    const { send } = scripted([
+      { role: 'assistant', content: '', toolCalls: [call('c1', 'add_door', { wallId: 'wall_1', width: 5 })] },
+      { role: 'assistant', content: '', toolCalls: [call('c2', 'add_door', { wallId: 'wall_1', width: 1.2 })] },
+      { role: 'assistant', content: 'Not done: a door is at most 1.2 m wide. I can add a 1.2 m door if you want.' },
+    ]);
+    const turn = await runTurn({ history, messages: [], prompt: 'Put a 5 m wide door in the back wall.', send });
+    const results = turn.messages.filter((m) => m.role === 'tool').map((m) => JSON.parse(m.content));
+    expect(results[0]).toMatchObject({ ok: false, error: { code: 'out_of_range', field: 'width' }, hint: expect.stringContaining('do not do something smaller') });
+    expect(results[1].error.message).toBe(
+      'The user asked for width 5, which the house refused (width must be at most 1.2). Doing it with width 1.2 instead is not what was asked: answer "Not done:" with the house\'s reason, and offer 1.2 without doing it.',
+    );
+    expect(history.state.openings).toEqual([]);
+    expect(turn).toMatchObject({ stop: 'done', unresolved: ['add_door width must be at most 1.2'] });
+
+    // A figure the model chose itself is its own to correct.
+    const own = new History(actions, createHouse());
+    own.apply('add_room', { rect: { x: 0, z: 0, width: 6, depth: 4 } });
+    const retry = scripted([
+      { role: 'assistant', content: '', toolCalls: [call('c1', 'add_door', { wallId: 'wall_1', width: 1.5 })] },
+      { role: 'assistant', content: '', toolCalls: [call('c2', 'add_door', { wallId: 'wall_1', width: 1.2 })] },
+      { role: 'assistant', content: 'A wide door is in the back wall.' },
+    ]);
+    await runTurn({ history: own, messages: [], prompt: 'Put a wide door in the back wall.', send: retry.send });
+    expect(own.state.openings).toMatchObject([{ kind: 'door', width: 1.2 }]);
+  });
+
+  it('names what each opening joins in the house list', () => {
+    const history = new History(actions, createHouse());
+    history.apply('add_room', { name: 'Living room', usage: 'living', rect: { x: 0, z: 0, width: 6, depth: 4 } });
+    history.apply('add_room', { name: 'Kitchen', usage: 'kitchen', rect: { x: 6, z: 0, width: 3, depth: 4 } });
+    history.apply('add_door', { between: ['Kitchen', 'Living room'] });
+    history.apply('add_window', { roomId: 'Kitchen', side: 'right' });
+    const list = houseSummary(history);
+    expect(list).toMatch(/door_1 opening "door" on level_1 in wall_2, between (Living room \(room_1\) and Kitchen \(room_2\)|Kitchen \(room_2\) and Living room \(room_1\)), at 1\.55–2\.45 m/);
+    expect(list).toMatch(/window_1 opening "window" on level_1 in wall_\d+, between (Kitchen \(room_2\) and outdoors|outdoors and Kitchen \(room_2\)), at/);
   });
 });

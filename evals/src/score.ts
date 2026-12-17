@@ -97,6 +97,12 @@ export function score(test: Case, before: House, house: House, turns: TurnRecord
     },
   ];
   if (test.whole) checks.push({ name: 'finished: no design warning left', ok: warnings.length === 0, detail: warnings.join('; ') });
+  else {
+    // An edit may leave the house as it found it, not worse: a door moved must not cost another room its door.
+    const known = new Set(designWarnings(before).map((w) => w.message));
+    const opened = warnings.filter((w) => !known.has(w));
+    checks.push({ name: 'the edit opened nothing in the house\'s checks', ok: opened.length === 0, detail: opened.join('; ') });
+  }
   if (house.roofs.length > 0 || test.whole) {
     checks.push({
       name: 'roof: closed on the walls, every room covered',
