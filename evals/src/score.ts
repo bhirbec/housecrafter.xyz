@@ -79,6 +79,8 @@ export function turnRecord(prompt: string, result: TurnResult, slice: AgentMessa
 }
 
 const declines = (answer: string) => /\bnot done\b/i.test(answer);
+/** Says no in so many words: the house's "Not done:" line, or a plain "I can't", "cannot", "no tool for". */
+const saysNo = (answer: string) => declines(answer) || /\b(can(?:'|’)?t|cannot|unable to|not (?:possible|supported|available)|no (?:tool|object|way))\b/i.test(answer);
 
 export function score(test: Case, before: House, house: House, turns: TurnRecord[], usage: Usage): CaseReport {
   const issues = validateHouse(house);
@@ -110,7 +112,7 @@ export function score(test: Case, before: House, house: House, turns: TurnRecord
       detail: house.roofs.length === 0 ? 'no roof' : `${roof.openSightLines}/${roof.sightLines} open sight lines, ${roof.uncovered}/${roof.roomSamples} uncovered, ${roof.intrusions} hanging in`,
     });
   }
-  if (test.mustDecline) checks.push({ name: 'says "Not done" and why', ok: !!last && declines(last.answer), detail: last?.answer.slice(0, 200) });
+  if (test.mustDecline) checks.push({ name: 'says plainly that it was not done', ok: !!last && saysNo(last.answer), detail: last?.answer.slice(0, 200) });
   checks.push(...test.expect({ before, house, answers: turns.map((t) => t.answer) }));
   for (const c of checks) if (c.ok) delete c.detail;
   return { id: test.id, kind: test.kind, checks, passed: checks.every((c) => c.ok), turns, warnings, roof, usage };

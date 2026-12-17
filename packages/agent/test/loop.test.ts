@@ -1,4 +1,4 @@
-import { History, createActions, createHouse, validateHouse } from '@housecrafter/domain';
+import { History, createActions, createHouse, createMaterialRegistry, validateHouse } from '@housecrafter/domain';
 import { describe, expect, it } from 'vitest';
 import { MAX_CORRECTIONS, MAX_REPEATS, houseSummary, houseTotals, requestedCounts, runTurn, type AgentReply, type AgentRequest, type ToolCall } from '../src/index.ts';
 
@@ -94,18 +94,18 @@ describe('runTurn', () => {
   it('sends the model back to a window refused on a split wall instead of taking "I can continue"', async () => {
     const history = new History(actions, createHouse());
     const requests: AgentRequest[] = [];
-    // The piece of the living room's 12 m wall left after the bedroom took its first 3 m.
+    // The piece of the living room's 12 m wall left after the study took its first 3 m.
     const rest = () => history.state.walls.find((w) => w.start.x === 3 && w.end.x === 12 && w.start.z === 0)!.id;
     const rounds: (() => AgentReply['message'])[] = [
       () => ({ role: 'assistant', content: '', toolCalls: [
         call('c1', 'add_room', { name: 'Living room', usage: 'living', rect: { x: 0, z: 0, width: 12, depth: 5 } }),
-        call('c2', 'add_room', { name: 'Bedroom 1', usage: 'bedroom', rect: { x: 0, z: -4, width: 3, depth: 4 } }),
+        call('c2', 'add_room', { name: 'Study', usage: 'office', rect: { x: 0, z: -4, width: 3, depth: 4 } }),
       ] }),
       () => ({ role: 'assistant', content: '', toolCalls: [call('c3', 'add_window', { wallId: 'wall_1', offset: 7.6, width: 1.2 })] }),
       () => ({ role: 'assistant', content: 'I started the house and can continue.' }),
       () => ({ role: 'assistant', content: '', toolCalls: [call('c4', 'add_window', { wallId: rest(), offset: 4.6, width: 1.2 })] }),
       () => ({ role: 'assistant', content: 'The living room has its window.' }),
-      // Sent back once more: two rooms without a door, a bedroom without a window, no entry and no roof are not a finished house.
+      // Sent back once more: two rooms without a door, a study without a window, no entry and no roof are not a finished house.
       () => ({ role: 'assistant', content: '', toolCalls: [
         call('c5', 'add_door', { wallId: 'wall_1', offset: 1 }),
         call('c6', 'add_door', { wallId: history.state.walls.find((w) => w.start.z === 5 && w.end.z === 5)!.id, offset: 5 }),
@@ -129,7 +129,7 @@ describe('runTurn', () => {
     expect(refusal.error.code).toBe('out_of_range');
     expect(requests[3]!.messages.at(-1)).toMatchObject({ role: 'user', content: expect.stringContaining('1 refused edit(s) unresolved: add_window') });
     expect(history.state.openings[0]).toMatchObject({ kind: 'window', wallId: rest(), offset: 4.6 });
-    expect(requests[5]!.messages.at(-1)).toMatchObject({ role: 'user', content: expect.stringMatching(/still has 5 gap\(s\): No entry door.*has no door.*has no door.*Bedroom 1 \(room_2\) has no window.*no roof/) });
+    expect(requests[5]!.messages.at(-1)).toMatchObject({ role: 'user', content: expect.stringMatching(/still has 5 gap\(s\): No entry door.*has no door.*has no door.*Study \(room_2\) has no window.*no roof/) });
     expect(turn).toMatchObject({ unresolved: [], gaps: [] });
     expect(validateHouse(history.state)).toEqual([]);
 
@@ -390,5 +390,39 @@ describe('runTurn', () => {
     expect(requests).toHaveLength(3);
     expect(requests[2]!.messages.at(-1)).toMatchObject({ role: 'user', content: expect.stringContaining('the house refused nothing this turn') });
     expect(turn).toMatchObject({ stop: 'done', gaps: [], unresolved: [] });
+  });
+
+  it('holds a house with a bedroom to a living room, a kitchen and a bathroom, and says what it is dressed in', async () => {
+    const materials = createMaterialRegistry([{ id: 'slate', name: 'Slate', category: 'roof', allowedSlots: ['roof'] }]);
+    const history = new History(createActions({ materials }), createHouse());
+    const { send, requests } = scripted([
+      { role: 'assistant', content: '', toolCalls: [
+        call('c1', 'add_room', { name: 'Bedroom', usage: 'bedroom', rect: { x: 0, z: 0, width: 4, depth: 4 } }),
+        call('c2', 'add_door', { between: ['Bedroom', 'outdoors'] }),
+        call('c3', 'add_window', { roomId: 'Bedroom' }),
+        call('c4', 'set_roof', { material: 'slate' }),
+      ] },
+      ...Array.from({ length: MAX_CORRECTIONS + 1 }, () => ({ role: 'assistant' as const, content: 'A one-bedroom house with a slate roof.' })),
+    ]);
+    const turn = await runTurn({ history, messages: [], prompt: 'Build a one-bedroom house with a slate roof', send });
+    expect(requests[2]!.messages.at(-1)).toMatchObject({ role: 'user', content: expect.stringContaining('this one has no living room, no kitchen, no bathroom') });
+    expect(turn.gaps).toEqual(['A house people live in has a living room, a kitchen and a bathroom; this one has no living room, no kitchen, no bathroom']);
+    expect(turn.totals).toBe('1 storey, 1 room (1 bedroom), 1 door (1 from outdoors), 1 window, 0 fixtures, a gable roof; finishes: roof slate');
+  });
+
+  it('does not let "Not done" stand for a gap an edit opened itself when the house refused nothing', async () => {
+    const history = new History(actions, createHouse());
+    history.apply('add_room', { name: 'Living room', usage: 'living', rect: { x: 0, z: 0, width: 6, depth: 4 } });
+    history.apply('add_window', { roomId: 'room_1', side: 'right' });
+    history.apply('add_window', { roomId: 'room_1', side: 'front' });
+    const { send, requests } = scripted([
+      { role: 'assistant', content: '', toolCalls: [call('c1', 'add_room', { name: 'Garage', usage: 'garage', rect: { x: 6, z: 0, width: 3, depth: 4 } }), call('c2', 'add_door', { between: ['Garage', 'Living room'] })] },
+      { role: 'assistant', content: 'The garage is in. Not done: the window on that wall now looks into the garage.' },
+      { role: 'assistant', content: '', toolCalls: [call('c3', 'delete_opening', { id: 'window_1' })] },
+      { role: 'assistant', content: 'The garage is in, with a door from the living room; the window that wall had is gone.' },
+    ]);
+    const turn = await runTurn({ history, messages: [], prompt: 'Add a garage on the right with a door into the living room', send });
+    expect(requests[2]!.messages.at(-1)).toMatchObject({ role: 'user', content: expect.stringContaining('Your edit newly opened 1 item(s)') });
+    expect(turn).toMatchObject({ stop: 'done', notices: [] });
   });
 });

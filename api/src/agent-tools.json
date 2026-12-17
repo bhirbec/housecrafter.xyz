@@ -521,13 +521,35 @@
     "type": "function",
     "function": {
       "name": "update_opening",
-      "description": "Move or resize a door or window. `wallId` moves it to another wall, centred there unless `offset` is given. `sill` is for windows only; `hinge` and `swing` for doors only.",
+      "description": "Move or resize a door or window. To move a door, give `between` (the two rooms it should join, or a room and \"outdoors\" with `side`): \"the kitchen should open onto the living room\" is one call. To move a window, give `roomId` and `side`. Or give `wallId`. It is centred where it lands unless `offset` is given. `sill` is for windows only; `hinge` and `swing` for doors only.",
       "parameters": {
         "type": "object",
         "properties": {
           "id": {
             "type": "string",
             "description": "Door or window id."
+          },
+          "between": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "minItems": 2,
+            "description": "Doors: the two rooms (id or name) the door should join, or a room and \"outdoors\"."
+          },
+          "roomId": {
+            "type": "string",
+            "description": "Windows: the room (id or name) the window should light."
+          },
+          "side": {
+            "type": "string",
+            "enum": [
+              "front",
+              "back",
+              "left",
+              "right"
+            ],
+            "description": "Which side of the house the wall is on, when several fit: front is +Z, back -Z, left -X, right +X."
           },
           "wallId": {
             "type": "string",
@@ -602,7 +624,7 @@
     "type": "function",
     "function": {
       "name": "set_roof",
-      "description": "Put a roof on the highest level that has walls, replacing the house’s roof. Refused while the house has no walls.",
+      "description": "Put a roof on the highest level that has walls, replacing the house’s roof (its covering is kept unless `material` is given). Refused while the house has no walls.",
       "parameters": {
         "type": "object",
         "properties": {
@@ -626,6 +648,10 @@
             "description": "How far the roof sticks out past the walls, m.",
             "minimum": 0,
             "maximum": 1.5
+          },
+          "material": {
+            "type": "string",
+            "description": "The roof covering: a material id, its name, or the words it is asked for by (\"grey slate\", \"thatch\")."
           }
         },
         "required": [],
@@ -637,7 +663,7 @@
     "type": "function",
     "function": {
       "name": "update_roof",
-      "description": "Change a roof’s shape (flat, gable, hip), pitch or overhang. Switching to flat sets the pitch to 0. The roof stays on the highest level that has walls.",
+      "description": "Change a roof’s shape (flat, gable, hip), pitch, overhang or covering. Switching to flat sets the pitch to 0. The roof stays on the highest level that has walls.",
       "parameters": {
         "type": "object",
         "properties": {
@@ -665,6 +691,10 @@
             "description": "How far the roof sticks out past the walls, m.",
             "minimum": 0,
             "maximum": 1.5
+          },
+          "material": {
+            "type": "string",
+            "description": "The roof covering: a material id, its name, or the words it is asked for by (\"grey slate\", \"thatch\")."
           }
         },
         "required": [
@@ -1435,6 +1465,7 @@
               "room_walls",
               "floors",
               "ceilings",
+              "roof",
               "door_leaves",
               "door_frames",
               "window_frames"
@@ -1485,7 +1516,7 @@
               "string",
               "null"
             ],
-            "description": "Material id from the catalogue, or its name (\"Pale blue paint\"); null to clear."
+            "description": "Material id from the catalogue, its name (\"Pale blue paint\"), or the words it is asked for by (\"pale blue\"); null to clear."
           }
         },
         "required": [
@@ -1501,7 +1532,7 @@
     "type": "function",
     "function": {
       "name": "apply_material_to_group",
-      "description": "Put one material on every surface of a kind: facade (every wall face that looks outdoors, and the gables above them), room_walls (wall faces looking into rooms), floors, ceilings, door_leaves, door_frames, window_frames. With roomId only that room’s surfaces (for facade: the outdoor faces of that room’s walls). \"A brick house\" or \"a house in stone\" is facade alone: the rooms keep their plaster. \"Paint the kitchen blue\" is room_walls with the kitchen’s id.",
+      "description": "Put one material on every surface of a kind: facade (every wall face that looks outdoors, and the gables above them), room_walls (wall faces looking into rooms), floors, ceilings, roof, door_leaves, door_frames, window_frames. With roomId only that room’s surfaces (for facade: the outdoor faces of that room’s walls). \"A brick house\" or \"a house in stone\" is facade alone: the rooms keep their plaster. \"Paint the kitchen blue\" is room_walls with the kitchen’s id.",
       "parameters": {
         "type": "object",
         "properties": {
@@ -1512,6 +1543,7 @@
               "room_walls",
               "floors",
               "ceilings",
+              "roof",
               "door_leaves",
               "door_frames",
               "window_frames"
@@ -1519,7 +1551,7 @@
           },
           "materialId": {
             "type": "string",
-            "description": "Material id from the catalogue, or its name (\"Red brick\")."
+            "description": "Material id from the catalogue, its name (\"Red brick\"), or the words it is asked for by (\"grey slate\")."
           },
           "roomId": {
             "type": "string",

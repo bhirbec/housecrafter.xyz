@@ -80,7 +80,18 @@ export function houseTotals(house: House): string {
   ];
   if (house.stairs.length) parts.push(plural(house.stairs.length, 'stair'));
   if (house.chimneys.length) parts.push(plural(house.chimneys.length, 'chimney'));
-  return parts.join(', ');
+  // What the house is dressed in, by material id: asked for a slate roof, gpt-5.4-mini answered "a slate roof" over clay pantiles.
+  const ids = (list: (string | undefined)[]) => [...new Set(list.filter((id): id is string => id !== undefined))].join(', ');
+  const outdoors = [...sides].flatMap(([wallId, [left, right]]) => {
+    const wall = house.walls.find((w) => w.id === wallId)!;
+    return left === null && right !== null ? [wall.materials.left] : right === null && left !== null ? [wall.materials.right] : [];
+  });
+  const finishes = [
+    house.roofs[0]?.material ? `roof ${house.roofs[0].material}` : '',
+    ids(outdoors) ? `outdoor walls ${ids(outdoors)}` : '',
+    ids(house.rooms.map((r) => r.floorMaterial)) ? `floors ${ids(house.rooms.map((r) => r.floorMaterial))}` : '',
+  ].filter(Boolean);
+  return `${parts.join(', ')}${finishes.length ? `; finishes: ${finishes.join('; ')}` : ''}`;
 }
 
 /**
@@ -212,9 +223,12 @@ function missingCounts(house: House, wanted: Record<string, number>): string[] {
     bathroom: house.rooms.filter((r) => r.usage === 'bathroom').length,
     storey: house.levels.filter((l) => house.rooms.some((r) => r.levelId === l.id)).length,
   };
-  return Object.entries(wanted)
+  const short = Object.entries(wanted)
     .filter(([what, count]) => have[what]! < count)
     .map(([what, count]) => `The request asks for ${plural(count, what)} and the house has ${have[what]}`);
+  // A house with a bedroom is one people live in: asked for "a three-bedroom house", gpt-5.4-mini left out the living room and the bathroom.
+  const lacking = house.rooms.some((r) => r.usage === 'bedroom') ? (['living', 'kitchen', 'bathroom'] as const).filter((usage) => !house.rooms.some((r) => r.usage === usage)) : [];
+  return lacking.length ? [...short, `A house people live in has a living room, a kitchen and a bathroom; this one has no ${lacking.map((u) => (u === 'living' ? 'living room' : u)).join(', no ')}`] : short;
 }
 
 /**
@@ -255,7 +269,7 @@ export async function runTurn(options: TurnOptions): Promise<TurnResult> {
   let pressed = false;
   const wanted = whole ? requestedCounts(options.prompt) : {};
   const opened = (): Gap[] =>
-    history.state === before ? [] : [...missingCounts(history.state, wanted).map((text) => ({ kind: 'request', text })), ...houseGaps(history.state).filter((g) => !known.has(g.text))];
+    history.state === before ? [] : [...(whole ? missingCounts(history.state, wanted) : []).map((text) => ({ kind: 'request', text })), ...houseGaps(history.state).filter((g) => !known.has(g.text))];
   const newGaps = () => opened().map((g) => g.text);
   const finish = (stop: TurnResult['stop'], error?: string): TurnResult => ({
     messages,
@@ -298,7 +312,8 @@ export async function runTurn(options: TurnOptions): Promise<TurnResult> {
         // gpt-5.4-mini answered "Not done: red brick facade and oak floors" without a call for either.
         const gaveUp = whole && admitted && pending.length === 0 && !pressed;
         // An edit is shown what it newly opened once, to mend or to own; a whole house is held to all of it, "Not done" or not.
-        const gaps = refused.length || (admitted && !whole) || (!whole && sideEffectsShown) ? [] : opened().filter((g) => whole || COLLATERAL.has(g.kind)).map((g) => g.text);
+        // On an edit, "Not done" stands when the house refused something; said of a gap the edit itself opened, it is not mended yet.
+        const gaps = refused.length || (admitted && !whole && pending.length > 0) || (!whole && sideEffectsShown) ? [] : opened().filter((g) => whole || COLLATERAL.has(g.kind)).map((g) => g.text);
         if ((refused.length === 0 && gaps.length === 0 && !gaveUp) || corrections >= MAX_CORRECTIONS) return finish('done');
         corrections++;
         if (gaveUp && gaps.length === 0) {

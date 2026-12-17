@@ -117,6 +117,25 @@ export const addDoor = defineAction<DoorInput>({
 
 type WindowInput = { wallId?: string; roomId?: string; side?: Compass; offset?: number; width?: number; height?: number; sill?: number };
 
+/** The outdoor wall of a room a window asked for by `roomId` goes in, and its offset there. */
+function windowPlace(state: House, input: Pick<WindowInput, 'roomId' | 'side' | 'offset'>, width: number): { wall: Wall; offset: number } | ActionFailure {
+  const room = findRoom(state, input.roomId!);
+  if ('error' in room) return fail('not_found', room.error, 'roomId');
+  const outdoor = wallsBetween(state, room.id, null);
+  if (outdoor.length === 0) return fail('conflict', `${named(room)} has no wall facing outdoors, so it cannot have a window`, 'roomId');
+  const walls = input.side ? wallsBetween(state, room.id, null, input.side) : outdoor;
+  if (walls.length === 0) {
+    const sides = [...new Set(boundaries(state).flatMap((b) => (outdoor.includes(b.wall) ? [faceDirection(b.wall, b.sides[1] === null ? 'right' : 'left')] : [])))];
+    return fail('conflict', `${named(room)} has no outdoor wall on the ${input.side} side; its outdoor walls face ${sides.join(', ')}`, 'side');
+  }
+  // A second window goes to a wall that has none before it shares one.
+  const lit = new Set(state.openings.filter((o) => o.kind === 'window').map((o) => o.wallId));
+  return (
+    firstFit(state, [...walls.filter((w) => !lit.has(w.id)), ...walls.filter((w) => lit.has(w.id))], width, input.offset) ??
+    fail('conflict', `No outdoor wall of ${named(room)} has room left for a ${m(width)} window (${pieces(walls)})${widestHint(state, walls, LIMITS.windowWidth.min, 'window')}`, 'roomId')
+  );
+}
+
 export const addWindow = defineAction<WindowInput>({
   name: 'add_window',
   description:
@@ -131,30 +150,15 @@ export const addWindow = defineAction<WindowInput>({
   apply(state, input) {
     if ((input.wallId === undefined) === (input.roomId === undefined)) return fail('invalid_input', 'Give either roomId or wallId', input.wallId ? 'roomId' : 'wallId');
     const width = input.width ?? 1.2;
-    let place: { wall: Wall; offset: number } | null;
-    if (input.roomId) {
-      const room = findRoom(state, input.roomId);
-      if ('error' in room) return fail('not_found', room.error, 'roomId');
-      const outdoor = wallsBetween(state, room.id, null);
-      if (outdoor.length === 0) return fail('conflict', `${named(room)} has no wall facing outdoors, so it cannot have a window`, 'roomId');
-      const walls = input.side ? wallsBetween(state, room.id, null, input.side) : outdoor;
-      if (walls.length === 0) {
-        const sides = [...new Set(boundaries(state).flatMap((b) => (outdoor.includes(b.wall) ? [faceDirection(b.wall, b.sides[1] === null ? 'right' : 'left')] : [])))];
-        return fail('conflict', `${named(room)} has no outdoor wall on the ${input.side} side; its outdoor walls face ${sides.join(', ')}`, 'side');
-      }
-      // A second window goes to a wall that has none before it shares one.
-      const lit = new Set(state.openings.filter((o) => o.kind === 'window').map((o) => o.wallId));
-      place = firstFit(state, [...walls.filter((w) => !lit.has(w.id)), ...walls.filter((w) => lit.has(w.id))], width, input.offset);
-      if (!place) {
-        return fail('conflict', `No outdoor wall of ${named(room)} has room left for a ${m(width)} window (${pieces(walls)})${widestHint(state, walls, LIMITS.windowWidth.min, 'window')}`, 'roomId');
-      }
-    } else {
+    let place: { wall: Wall; offset: number } | ActionFailure;
+    if (input.roomId) place = windowPlace(state, input, width);
+    else {
       const wall = findById(state.walls, input.wallId!, 'wall', 'wallId');
       if (isFailure(wall)) return wall;
       const at = spot(state, wall, width, input.offset);
-      if (at === null) return fail('conflict', `Wall ${wall.id} (${m(wallLength(wall))}) has no room left for a ${m(width)} window`, 'wallId');
-      place = { wall, offset: at };
+      place = at === null ? fail('conflict', `Wall ${wall.id} (${m(wallLength(wall))}) has no room left for a ${m(width)} window`, 'wallId') : { wall, offset: at };
     }
+    if (isFailure(place)) return place;
     const { wall } = place;
     const win: Window = {
       id: nextId(state, 'window'),
@@ -175,15 +179,29 @@ export const addWindow = defineAction<WindowInput>({
   },
 });
 
-type OpeningPatch = { wallId?: string; offset?: number; width?: number; height?: number; sill?: number; hinge?: Door['hinge']; swing?: Door['swing'] };
+type OpeningPatch = {
+  wallId?: string;
+  between?: string[];
+  roomId?: string;
+  side?: Compass;
+  offset?: number;
+  width?: number;
+  height?: number;
+  sill?: number;
+  hinge?: Door['hinge'];
+  swing?: Door['swing'];
+};
 
 export const updateOpening = defineAction<{ id: string } & OpeningPatch>({
   name: 'update_opening',
   description:
-    'Move or resize a door or window. `wallId` moves it to another wall, centred there unless `offset` is given. `sill` is for windows only; `hinge` and `swing` for doors only.',
+    'Move or resize a door or window. To move a door, give `between` (the two rooms it should join, or a room and "outdoors" with `side`): "the kitchen should open onto the living room" is one call. To move a window, give `roomId` and `side`. Or give `wallId`. It is centred where it lands unless `offset` is given. `sill` is for windows only; `hinge` and `swing` for doors only.',
   input_schema: S.object(
     {
       id: S.id('Door or window id.'),
+      between: { type: 'array', items: { type: 'string' }, minItems: 2, description: 'Doors: the two rooms (id or name) the door should join, or a room and "outdoors".' },
+      roomId: S.id('Windows: the room (id or name) the window should light.'),
+      side: sideField,
       wallId: S.id('Another wall to move the opening to.'),
       offset: offsetField,
       width: S.num('m.', LIMITS.windowWidth.min, LIMITS.windowWidth.max),
@@ -194,22 +212,36 @@ export const updateOpening = defineAction<{ id: string } & OpeningPatch>({
     },
     ['id'],
   ),
-  apply(state, { id, ...patch }) {
+  apply(state, { id, between, roomId, side, ...patch }) {
     const opening = findById(state.openings, id, 'opening');
     if (isFailure(opening)) return opening;
     if (opening.kind === 'door' && patch.sill !== undefined) return fail('invalid_input', 'A door has no sill', 'sill');
     if (opening.kind === 'window' && (patch.hinge ?? patch.swing) !== undefined) {
       return fail('invalid_input', 'A window has no hinge or swing', patch.hinge ? 'hinge' : 'swing');
     }
+    if (opening.kind === 'door' && roomId !== undefined) return fail('invalid_input', 'A door is moved with between, not roomId', 'roomId');
+    if (opening.kind === 'window' && between !== undefined) return fail('invalid_input', 'A window is moved with roomId and side, not between', 'between');
     const next = { ...opening, ...defined(patch) } as Opening;
-    if (patch.wallId !== undefined && patch.wallId !== opening.wallId && patch.offset === undefined) {
+    // Placed as a new one would be, with the opening itself out of the way.
+    const without = { ...state, openings: state.openings.filter((o) => o.id !== id) };
+    let moved = false;
+    if (between !== undefined || roomId !== undefined) {
+      const place = between ? doorPlace(without, { between, side, offset: patch.offset }, next.width) : windowPlace(without, { roomId, side, offset: patch.offset }, next.width);
+      if (isFailure(place)) return place;
+      next.wallId = place.wall.id;
+      next.offset = place.offset;
+      moved = true;
+    } else if (patch.wallId !== undefined && patch.wallId !== opening.wallId && patch.offset === undefined) {
       const wall = findById(state.walls, patch.wallId, 'wall', 'wallId');
       if (isFailure(wall)) return wall;
-      const at = nearestOpeningOffset(state, wall, next.width, (wallLength(wall) - next.width) / 2);
+      const at = nearestOpeningOffset(without, wall, next.width, (wallLength(wall) - next.width) / 2);
       if (at === null) return fail('conflict', `Wall ${wall.id} (${m(wallLength(wall))}) has no room left for the ${m(next.width)} ${next.kind} ${id}`, 'wallId');
       next.offset = at;
+      moved = true;
     }
-    return commit(state, { ...state, openings: replace(state.openings, next) }, [{ text: `Updated ${next.kind} ${id}`, ids: [id] }], [id]);
+    const host = state.walls.find((w) => w.id === next.wallId);
+    const text = moved && host ? `Moved ${next.kind} ${id} to wall ${host.id}, between ${joins(state, host)}` : `Updated ${next.kind} ${id}`;
+    return commit(state, { ...state, openings: replace(state.openings, next) }, [{ text, ids: [id] }], [id]);
   },
 });
 

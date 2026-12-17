@@ -6,6 +6,7 @@ import {
   RAILING_KINDS,
   SURFACE_SLOTS,
   checkMaterial,
+  resolveMaterial,
 } from '@housecrafter/domain';
 import { describe, expect, it } from 'vitest';
 import { DEFAULT_MATERIALS, FACADE_MATERIAL, MATERIALS, defaultMaterial } from '../src/index.ts';
@@ -14,8 +15,8 @@ const root = fileURLToPath(new URL('..', import.meta.url));
 const CC0 = '[CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/)';
 
 describe('texture manifest', () => {
-  it('ships about fifty-five materials covering the house', () => {
-    expect(MATERIALS.length).toBeGreaterThanOrEqual(55);
+  it('ships sixty-seven materials covering the house', () => {
+    expect(MATERIALS).toHaveLength(67);
     const categories = new Set(MATERIALS.map((m) => m.category));
     for (const c of ['roof', 'woodFloor', 'tile', 'carpet', 'interiorWall', 'facade']) expect(categories).toContain(c);
   });
@@ -34,6 +35,26 @@ describe('texture manifest', () => {
       expect(m.credit.url).toBe(`https://ambientcg.com/a/${m.id}`);
       expect(m.credit.verified, m.id).toMatch(/^\d{4}-\d{2}-\d{2}$/);
     }
+  });
+
+  it('finds a material by the words people ask for it by, and only among those that fit the surface', () => {
+    const registry = createMaterialRegistry(MATERIALS);
+    const named = (text: string, slot?: Parameters<typeof resolveMaterial>[2]) => {
+      const found = resolveMaterial(registry, text, slot);
+      return found ? [found.material.id, ...found.others.map((m) => m.id)] : [];
+    };
+    // Both slates are grey; the grey pantile is no slate.
+    expect(named('grey slate', 'roof')).toEqual(['RoofingTiles001', 'RoofingTiles003']);
+    expect(named('red brick', 'wallLeft')).toEqual(['Bricks059']);
+    expect(named('pale blue', 'wallLeft')).toEqual(['Paint004']);
+    expect(named('thatch', 'roof')).toEqual(['ThatchedRoof001A']);
+    expect(named('oak', 'roomFloor')).toEqual(['WoodFloor043', 'WoodFloor051', 'WoodFloor066A']);
+    expect(named('white render', 'wallRight')).toEqual(['Plaster002']);
+    expect(named('timber cladding', 'wallLeft').sort()).toEqual(['Planks021', 'Planks028', 'WoodSiding009']);
+    // Oak is no roof covering, and nothing is called marzipan.
+    expect(named('oak', 'roof')).toEqual([]);
+    expect(named('marzipan')).toEqual([]);
+    for (const m of MATERIALS) expect(m.tags!.every((tag) => /^[a-z]+$/.test(tag)), m.id).toBe(true);
   });
 
   it('gives every surface slot at least one material', () => {

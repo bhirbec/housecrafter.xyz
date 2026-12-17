@@ -91,6 +91,28 @@ describe('roof over a plan that is not one rectangle', () => {
   });
 });
 
+describe('walls of different heights under one roof', () => {
+  it('carries a lower outdoor wall up to the plate line, in that wall, and leaves a lower partition alone', () => {
+    // A living room with 2.7 m walls and a garage beside it with 3 m walls: the plate line is at 3 m.
+    let h = room(createHouse(), 0, 0, 8, 6);
+    h = ok(h, 'add_room', { rect: { x: 8, z: 0, width: 4, depth: 6 }, height: 3 });
+    h = ok(h, 'set_roof', { shape: 'gable' });
+    const { gables } = roofSolid(h, h.roofs[0]!)!;
+    const strips = gables.filter((g) => g.triangles.flat().every((p) => p[1] <= 3 + 1e-9));
+    const low = h.walls.filter((w) => w.height === 2.7);
+    // The three outdoor walls of the living room, not the wall it shares with the garage.
+    expect(strips.map((g) => g.wallId).sort()).toEqual(low.filter((w) => !(w.start.x === 8 && w.end.x === 8)).map((w) => w.id).sort());
+    for (const strip of strips) {
+      const ys = strip.triangles.flat().map((p) => p[1]);
+      expect([Math.min(...ys), Math.max(...ys)]).toEqual([expect.closeTo(2.7), expect.closeTo(3)]);
+    }
+    const back = strips.find((g) => g.wallId === 'wall_1')!;
+    // wall_1 runs from (0, 0) to (8, 0) with the room on its right: outdoors is its left.
+    expect(back.side).toBe('left');
+    expect(roofSolid(room(createHouse(), 0, 0, 8, 6), { id: 'r', levelId: 'level_1', shape: 'flat', pitch: 0, overhang: 0.3 })!.gables).toEqual([]);
+  });
+});
+
 describe('storeys', () => {
   const ground = room(createHouse(), 0, 0, 8, 6);
   const withLevel = ok(ground, 'add_level', {});

@@ -82,7 +82,19 @@ function twoStorey(upper: Rect): House {
   return b.h.state;
 }
 
-/** The hall plan the agent's instructions describe, built by hand: four bedrooms, living room, kitchen, bathroom. */
+/** The 8 × 6 m box with a garage of taller walls (3 m against 2.7 m) beside it: one roof over walls of two heights. */
+function mixedHeights(): House {
+  const b = builder();
+  b.room('Living room', 'living', { x: 0, z: 0, width: 8, depth: 6 });
+  must(b.h, 'add_room', { name: 'Garage', usage: 'garage', rect: { x: 8, z: 0, width: 4, depth: 6 }, height: 3 });
+  b.door(0, 6, 8, 6);
+  b.door(8, 0, 8, 6);
+  b.window(0, 0, 8, 0);
+  b.roof('gable');
+  return b.h.state;
+}
+
+/** A corridor plan built by hand: four bedrooms, living room, kitchen, bathroom, the entry at the corridor's end. */
 function fourBedrooms(): House {
   const b = builder();
   const W = 14;
@@ -117,6 +129,7 @@ export const FIXTURES: Record<string, () => House> = {
   'l-gable': () => lShape('gable'),
   'l-hip': () => lShape('hip'),
   't-gable': tShape,
+  'mixed-heights': mixedHeights,
   'two-storey': () => twoStorey({ x: 0, z: 0, width: 8, depth: 6 }),
   'two-storey-setback': () => twoStorey({ x: 0, z: 0, width: 5, depth: 6 }),
   'four-bedrooms': fourBedrooms,

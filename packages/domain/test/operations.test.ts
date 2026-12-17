@@ -20,7 +20,9 @@ const catalogue: MaterialInfo[] = [
   { id: 'Bricks105', name: 'Buff brick', category: 'facade', allowedSlots: ['wallLeft', 'wallRight', 'chimney'] },
   { id: 'Paint004', name: 'Pale blue paint', category: 'interiorWall', allowedSlots: ['wallLeft', 'wallRight', 'roomCeiling'] },
   { id: 'WoodFloor051', name: 'Light oak strip floor', category: 'woodFloor', allowedSlots: ['roomFloor', 'stair'] },
-  { id: 'RoofingTiles003', name: 'Rectangular slate roof', category: 'roof', allowedSlots: ['roof'] },
+  { id: 'RoofingTiles003', name: 'Rectangular slate roof', category: 'roof', allowedSlots: ['roof'], tags: ['grey', 'dark'] },
+  { id: 'RoofingTiles001', name: 'Slate scale roof', category: 'roof', allowedSlots: ['roof'], tags: ['grey', 'scales'] },
+  { id: 'RoofingTiles015A', name: 'Grey pantile roof', category: 'roof', allowedSlots: ['roof'], tags: ['concrete'] },
   { id: 'Metal027', name: 'Black powder-coated steel', category: 'metal', allowedSlots: ['openingFrame', 'doorLeaf'] },
 ];
 const actions = createActions({ materials: createMaterialRegistry(catalogue) });
@@ -141,6 +143,21 @@ describe('windows by the room they light', () => {
 });
 
 describe('moving an opening, and taking a room off the plan', () => {
+  it('moves a door to the wall between two rooms, and a window to another side of its room, in one call each', () => {
+    let h = ok(cottage(), 'add_door', { between: ['Kitchen', 'Bathroom'] });
+    const r = run(h, 'update_opening', { id: 'door_1', between: ['Kitchen', 'Living room'] });
+    expect(r.ok && r.changes[0]!.text).toMatch(/^Moved door door_1 to wall wall_\d+, between (Living room \(room_1\) and Kitchen \(room_2\)|Kitchen \(room_2\) and Living room \(room_1\))$/);
+    h = ok(h, 'update_opening', { id: 'door_1', between: ['Kitchen', 'Living room'] });
+    expect(rooms(h, h.openings[0]!)).toEqual(['room_1', 'room_2']);
+    expect(h.openings).toHaveLength(1);
+    expect(refused(h, 'update_opening', { id: 'door_1', between: ['Kitchen', 'Bedroom'] }).message).toMatch(/share no wall/);
+    h = ok(h, 'add_window', { roomId: 'Bedroom', side: 'back' });
+    const moved = ok(h, 'update_opening', { id: 'window_1', roomId: 'Bedroom', side: 'left' });
+    expect(moved.walls.find((w) => w.id === moved.openings[1]!.wallId)!.start.x).toBe(0);
+    expect(refused(h, 'update_opening', { id: 'window_1', between: ['Bedroom', 'Hall'] }).code).toBe('invalid_input');
+    expect(refused(h, 'update_opening', { id: 'door_1', roomId: 'Bedroom' }).code).toBe('invalid_input');
+  });
+
   it('moves a door to another wall and centres it there', () => {
     const h = ok(cottage(), 'add_door', { between: ['room_2', 'room_5'] });
     const target = wallsBetween(h, 'room_2', 'room_1')[0]!;
@@ -204,15 +221,33 @@ describe('materials', () => {
     // "pale blue" is every word of one material's name; "red bricks" too, plural and all.
     expect(ok(h, 'apply_material_to_group', { group: 'room_walls', roomId: 'Kitchen', materialId: 'pale blue' }).walls.some((w) => w.materials.left === 'Paint004' || w.materials.right === 'Paint004')).toBe(true);
     expect(ok(h, 'apply_material', { target: 'wall_1', slot: 'wallLeft', materialId: 'red bricks' }).walls[0]!.materials.left).toBe('Bricks059');
-    // "brick" fits two: the house names them and applies neither.
-    const e = refused(h, 'apply_material', { target: 'wall_1', slot: 'wallLeft', materialId: 'brick' });
+    // "brick" is said of two: the first is taken and the other named, so the choice can be changed.
+    const brick = run(h, 'apply_material', { target: 'wall_1', slot: 'wallLeft', materialId: 'brick' });
+    expect(brick.ok && brick.changes[0]!.text).toBe('Applied Red brick to wall_1 wallLeft (Bricks105 "Buff brick" also matches "brick")');
+    // Half a description is not enough: "blue brick" is neither the bricks nor the paint.
+    const e = refused(h, 'apply_material', { target: 'wall_1', slot: 'wallLeft', materialId: 'blue brick' });
     expect(e).toMatchObject({ code: 'not_found', field: 'materialId' });
-    expect(e.message).toBe('Unknown material brick; on a wall face the closest are Bricks059 "Red brick", Bricks105 "Buff brick"');
+    expect(e.message).toBe('Unknown material blue brick; on a wall face the closest are Bricks059 "Red brick", Bricks105 "Buff brick", Paint004 "Pale blue paint"');
     // What was described exists but goes elsewhere: said before anything that fits is offered.
     expect(refused(h, 'apply_material', { target: 'roof_1', slot: 'roof', materialId: 'oak strip' }).message).toBe(
       'Unknown material oak strip; the closest, WoodFloor051 "Light oak strip floor", cannot go on a roof',
     );
     expect(refused(h, 'apply_material', { target: 'wall_1', slot: 'wallLeft', materialId: 'zzz' }).message).toBe('Unknown material zzz; list_materials has the catalogue');
+  });
+
+  it('takes the roof covering by the words it is asked for, in the roof action itself or as a group', () => {
+    // "grey slate": both slates are grey by their tags; the pantile is grey but no slate.
+    const slate = run(h, 'update_roof', { id: 'roof_1', shape: 'hip', pitch: 25, material: 'grey slate' });
+    expect(slate.ok && slate.changes[0]!.text).toBe('Updated roof roof_1 in Rectangular slate roof (RoofingTiles001 "Slate scale roof" also matches "grey slate")');
+    expect(slate.ok && slate.state.roofs[0]).toMatchObject({ shape: 'hip', pitch: 25, material: 'RoofingTiles003' });
+    expect(ok(h, 'apply_material_to_group', { group: 'roof', materialId: 'pantile' }).roofs[0]!.material).toBe('RoofingTiles015A');
+    expect(ok(cottage(), 'set_roof', { shape: 'gable', material: 'RoofingTiles001' }).roofs[0]!.material).toBe('RoofingTiles001');
+    // A covering that is no roof covering stops the whole call: the roof is not reshaped without it.
+    const e = refused(h, 'update_roof', { id: 'roof_1', shape: 'hip', material: 'light oak strip floor' });
+    expect(e).toMatchObject({ code: 'unsupported', field: 'material', message: 'Light oak strip floor cannot go on a roof (roof); it fits a room floor, a stair' });
+    // Replacing the roof keeps its covering.
+    const kept = ok(ok(h, 'apply_material_to_group', { group: 'roof', materialId: 'RoofingTiles001' }), 'set_roof', { shape: 'hip' });
+    expect(kept.roofs[0]).toMatchObject({ shape: 'hip', material: 'RoofingTiles001' });
   });
 
   it('searches the catalogue by words, best match first, within a slot', () => {
@@ -226,7 +261,7 @@ describe('materials', () => {
     // One call settles it: what was asked for exists, where it goes, and what goes on a roof instead.
     expect(list({ search: 'oak', slot: 'roof' })).toEqual({
       materials: [],
-      note: 'What matches "oak" cannot go on a roof: WoodFloor051 "Light oak strip floor" fits a room floor, a stair. Materials that do fit a roof: RoofingTiles003 "Rectangular slate roof". Searching again will not change this.',
+      note: 'What matches "oak" cannot go on a roof: WoodFloor051 "Light oak strip floor" fits a room floor, a stair. Materials that do fit a roof: RoofingTiles003 "Rectangular slate roof", RoofingTiles001 "Slate scale roof", RoofingTiles015A "Grey pantile roof". Searching again will not change this.',
     });
     expect(list({ search: 'marble' }).note).toMatch(/^Nothing in the catalogue matches "marble"\. Its categories are facade, interiorWall, woodFloor, roof, metal\.$/);
   });

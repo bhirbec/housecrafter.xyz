@@ -41,11 +41,12 @@ export function createCatalogue(textures: readonly TextureMaterial[]): MaterialC
       },
     ]),
   );
-  const materials = textures.map(({ id, name, category, allowedSlots, tileSizeMeters, maps }) => ({
+  const materials = textures.map(({ id, name, category, allowedSlots, tags, tileSizeMeters, maps }) => ({
     id,
     name,
     category,
     allowedSlots,
+    tags,
     tileSizeMeters,
     thumb: url(maps.thumb),
   }));

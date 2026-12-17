@@ -1,26 +1,41 @@
 import { convexOverlap, rectangleCorners, wallLength } from '../geometry.ts';
 import { LIMITS, levelsByElevation, nextId, roofLevel } from '../house.ts';
-import type { ActionResult, Change, Fixture, FixtureKind, House, Point2, Roof, Room, Size3, Stair } from '../types.ts';
+import type { ActionFailure, ActionResult, Change, Fixture, FixtureKind, House, Point2, Roof, Room, Size3, Stair } from '../types.ts';
+import { checkMaterial, resolveMaterial } from '../materials.ts';
 import { findRoom } from '../relations.ts';
 import { roomPolygon } from '../validate.ts';
 import { FIXTURE_KINDS, ROOF_SHAPES } from '../types.ts';
-import { S, commit, defineAction, defined, fail, findById, isFailure, replace } from './common.ts';
+import { S, commit, defineAction, defined, fail, findById, isFailure, replace, type ActionContext } from './common.ts';
+import { alsoMatching } from './materials-queries.ts';
 
 const roofFields = {
   shape: { type: 'string', enum: ROOF_SHAPES, description: 'gable: two slopes and a ridge; hip: four slopes; flat: a slab.' },
   pitch: S.num('Degrees; 0 for a flat roof.', 0, LIMITS.gablePitch.max),
   overhang: S.num('How far the roof sticks out past the walls, m.', LIMITS.roofOverhang.min, LIMITS.roofOverhang.max),
+  material: { type: 'string', description: 'The roof covering: a material id, its name, or the words it is asked for by ("grey slate", "thatch").' },
 } as const;
 
-type RoofInput = { shape?: Roof['shape']; pitch?: number; overhang?: number };
+type RoofInput = { shape?: Roof['shape']; pitch?: number; overhang?: number; material?: string };
+
+/** The covering a roof action was asked for, checked against the catalogue: its id and what to say of it. */
+function covering(ctx: ActionContext, asked: string | undefined): { id?: string; said: string } | ActionFailure {
+  if (asked === undefined) return { said: '' };
+  if (!ctx.materials) return fail('unsupported', 'No material catalogue is loaded', 'material');
+  const found = resolveMaterial(ctx.materials, asked, 'roof');
+  const err = checkMaterial(ctx.materials, found?.material.id ?? asked, 'roof');
+  if (err) return { ok: false, error: { ...err, field: 'material' } };
+  return { id: found!.material.id, said: ` in ${found!.material.name}${alsoMatching(found!.others, asked)}` };
+}
 
 export const setRoof = defineAction<RoofInput>({
   name: 'set_roof',
-  description: 'Put a roof on the highest level that has walls, replacing the house’s roof. Refused while the house has no walls.',
+  description: 'Put a roof on the highest level that has walls, replacing the house’s roof (its covering is kept unless `material` is given). Refused while the house has no walls.',
   input_schema: S.object(roofFields),
-  apply(state, input) {
+  apply(state, input, ctx) {
     const level = roofLevel(state);
     if (!level) return fail('conflict', 'A roof sits on walls; add walls before setting a roof');
+    const cover = covering(ctx, input.material);
+    if (isFailure(cover)) return cover;
     const old = state.roofs.find((r) => r.levelId === level.id) ?? state.roofs[0];
     const shape = input.shape ?? 'gable';
     const roof: Roof = {
@@ -29,12 +44,12 @@ export const setRoof = defineAction<RoofInput>({
       shape,
       pitch: input.pitch ?? (shape === 'flat' ? 0 : 35),
       overhang: input.overhang ?? 0.3,
-      ...(old?.material ? { material: old.material } : {}),
+      ...((cover.id ?? old?.material) ? { material: cover.id ?? old!.material } : {}),
     };
     return commit(
       state,
       { ...state, roofs: [...state.roofs.filter((r) => r.id !== old?.id), roof] },
-      [{ text: `Set a ${shape} roof on ${level.name}`, ids: [roof.id] }],
+      [{ text: `Set a ${shape} roof on ${level.name}${cover.said}`, ids: [roof.id] }],
       [roof.id],
     );
   },
@@ -42,17 +57,19 @@ export const setRoof = defineAction<RoofInput>({
 
 export const updateRoof = defineAction<{ id: string } & RoofInput>({
   name: 'update_roof',
-  description: 'Change a roof’s shape (flat, gable, hip), pitch or overhang. Switching to flat sets the pitch to 0. The roof stays on the highest level that has walls.',
+  description: 'Change a roof’s shape (flat, gable, hip), pitch, overhang or covering. Switching to flat sets the pitch to 0. The roof stays on the highest level that has walls.',
   input_schema: S.object({ id: S.id('Roof id.'), ...roofFields }, ['id']),
-  apply(state, { id, ...patch }) {
+  apply(state, { id, material, ...patch }, ctx) {
     const roof = findById(state.roofs, id, 'roof');
     if (isFailure(roof)) return roof;
+    const cover = covering(ctx, material);
+    if (isFailure(cover)) return cover;
     const level = roofLevel(state);
     if (!level) return fail('conflict', 'A roof sits on walls; add walls before changing the roof', 'id');
-    const next = { ...roof, ...defined(patch), levelId: level.id };
+    const next = { ...roof, ...defined(patch), levelId: level.id, ...(cover.id ? { material: cover.id } : {}) };
     if (patch.shape === 'flat' && patch.pitch === undefined) next.pitch = 0;
     if (patch.shape && patch.shape !== 'flat' && patch.pitch === undefined && roof.shape === 'flat') next.pitch = 35;
-    return commit(state, { ...state, roofs: replace(state.roofs, next) }, [{ text: `Updated roof ${id}`, ids: [id] }], [id]);
+    return commit(state, { ...state, roofs: replace(state.roofs, next) }, [{ text: `Updated roof ${id}${cover.said}`, ids: [id] }], [id]);
   },
 });
 

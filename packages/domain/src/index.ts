@@ -1,6 +1,6 @@
 export * from './types.ts';
 export { LIMITS, OPENING_MARGIN, createHouse, nextId, levelsByElevation, roofLevel, topLevel } from './house.ts';
-export { SLOT_LABELS, SURFACE_SLOTS, checkMaterial, closestMaterials, createMaterialRegistry, findMaterial } from './materials.ts';
+export { SLOT_LABELS, SURFACE_SLOTS, checkMaterial, closestMaterials, createMaterialRegistry, findMaterial, resolveMaterial } from './materials.ts';
 export type { MaterialInfo, MaterialRegistry, SurfaceSlot } from './materials.ts';
 export { checkInput } from './schema.ts';
 export type { JsonSchema, ObjectSchema } from './schema.ts';

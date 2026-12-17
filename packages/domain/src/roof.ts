@@ -9,9 +9,9 @@ import type { House, Id, Level, Point2, Roof, Wall } from './types.ts';
 type P3 = [number, number, number];
 export type Triangle = [P3, P3, P3];
 
-/** A gable end's triangle of wall, in the finish of the wall face under it. */
+/** Wall carried up to the roof: a gable end's triangle, or the strip above a wall lower than the plate line. In the finish of the wall face under it. */
 export interface GableEnd {
-  /** The longest wall under the gable and its outdoor side; absent when no wall runs there. */
+  /** The wall under it (under a gable, the longest one) and its outdoor side; absent when no wall runs there. */
   wallId?: Id;
   side?: 'left' | 'right';
   triangles: Triangle[];
@@ -443,6 +443,31 @@ export function roofSolid(house: House, roof: Roof): RoofSolid | null {
     wingsOf(grid).forEach((wing, i) => pitchedWing(mesh, gables, wingFrame(grid, wing, ridgeAlongX(grid, wing, i === 0)), options));
   }
 
+  // A wall on the edge of the plan that stops short of the plate line is carried up to it, in its outdoor face:
+  // a garage added with 3 m walls beside 2.7 m ones lifted the whole roof 0.3 m off the rest of the house.
+  const covered = inRects(rects);
+  const floor = base - Math.max(...house.walls.filter((w) => w.levelId === roof.levelId).map((w) => w.height), 0);
+  for (const wall of house.walls) {
+    const top = floor + wall.height;
+    const len = Math.hypot(wall.end.x - wall.start.x, wall.end.z - wall.start.z);
+    if (wall.levelId !== roof.levelId || base - top < 1e-3 || len < 1e-6) continue;
+    const u = { x: (wall.end.x - wall.start.x) / len, z: (wall.end.z - wall.start.z) / len };
+    const mid = { x: (wall.start.x + wall.end.x) / 2, z: (wall.start.z + wall.end.z) / 2 };
+    // Right of a wall walking start to end is (-u.z, u.x).
+    const probe = wall.thickness / 2 + 0.05;
+    const indoors = (sign: number) => covered(mid.x - u.z * probe * sign, mid.z + u.x * probe * sign);
+    if (indoors(1) === indoors(-1)) continue;
+    const half = wall.thickness / 2;
+    const corner = (along: number, side: number, y: number): P3 => [wall.start.x + u.x * along - u.z * half * side, y, wall.start.z + u.z * along + u.x * half * side];
+    const triangles: Triangle[] = [];
+    for (const side of [1, -1]) {
+      const towards: P3 = [-u.z * side, 0, u.x * side];
+      face(triangles, corner(0, side, top), corner(len, side, top), corner(len, side, base), towards);
+      face(triangles, corner(0, side, top), corner(len, side, base), corner(0, side, base), towards);
+    }
+    gables.push({ wallId: wall.id, side: indoors(1) ? 'left' : 'right', triangles });
+  }
+
   // Storeys under the roof's: what the storey above leaves open to the sky.
   const levels = levelsByElevation(house);
   const plans = levels.map((l) => (l.id === roof.levelId ? plan : levelPlan(house, l)));
@@ -453,11 +478,11 @@ export function roofSolid(house: House, roof: Roof): RoofSolid | null {
     if (!lower) continue;
     const own = tile(lower.grid);
     const [xs, zs] = edges([...own, ...above.rects], 0);
-    const covered = inRects(above.rects);
-    const open = tile(gridOf(xs, zs, (x, z) => inRects(own)(x, z) && !covered(x, z)));
+    const under = inRects(above.rects);
+    const open = tile(gridOf(xs, zs, (x, z) => inRects(own)(x, z) && !under(x, z)));
     // Out to the overhang on its free sides; against the storey above it stops at that storey's wall face.
     const out = lower.pad + roof.overhang;
-    const side = (x: number, z: number) => (covered(x, z) ? -above.pad : out);
+    const side = (x: number, z: number) => (under(x, z) ? -above.pad : out);
     slabs(
       mesh,
       open.map((r) => {
