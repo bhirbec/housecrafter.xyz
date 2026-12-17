@@ -38,10 +38,13 @@ export function createControls(camera: THREE.PerspectiveCamera, dom: HTMLElement
   return controls;
 }
 
-/** Camera position and target that frame `box` from `direction`, for a vertical field of view `fov` (degrees) and `aspect`. */
-export function frameBox(box: THREE.Box3, direction: THREE.Vector3, fov: number, aspect: number) {
+/**
+ * Camera position and target that frame `box` from `direction`, for a vertical field of view `fov` (degrees) and
+ * `aspect`. `free` is the share of the view's width and height that floating panels leave uncovered.
+ */
+export function frameBox(box: THREE.Box3, direction: THREE.Vector3, fov: number, aspect: number, free = { width: 1, height: 1 }) {
   const sphere = box.isEmpty() ? new THREE.Sphere(new THREE.Vector3(), 5) : box.getBoundingSphere(new THREE.Sphere());
-  const half = Math.atan(Math.tan(THREE.MathUtils.degToRad(fov / 2)) * Math.min(1, aspect));
+  const half = Math.atan(Math.tan(THREE.MathUtils.degToRad(fov / 2)) * Math.min(free.height, aspect * free.width));
   const radius = Math.max(sphere.radius, 2);
   const distance = THREE.MathUtils.clamp((radius / Math.sin(half)) * 1.05, MIN_DISTANCE, MAX_DISTANCE);
   const target = sphere.center.clone();

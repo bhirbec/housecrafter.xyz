@@ -1,3 +1,5 @@
+import { useSyncExternalStore } from "react";
+
 export type Theme = "light" | "dark";
 
 /** localStorage key; web/index.html reads the same key before first paint. */
@@ -14,4 +16,15 @@ export function setTheme(theme: Theme) {
   } catch {
     // Private mode: the choice lasts for this page only.
   }
+}
+
+function subscribe(onChange: () => void): () => void {
+  const observer = new MutationObserver(onChange);
+  observer.observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
+  return () => observer.disconnect();
+}
+
+/** The theme on `<html>`, re-read whenever any control changes it. */
+export function useTheme(): Theme {
+  return useSyncExternalStore(subscribe, currentTheme, () => "light");
 }

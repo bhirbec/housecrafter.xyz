@@ -4,7 +4,9 @@ import { MAX_DISTANCE, VIEW_DIRECTIONS, frameBox } from "./controls";
 import { createGrid } from "./grid";
 import type { House } from "@housecrafter/domain";
 import type { MaterialCatalogue } from "../house/materials";
-import { buildHouse, wallTrims } from "./buildHouse";
+import { LineSegments2 } from "three/examples/jsm/lines/LineSegments2.js";
+import { buildHouse, disposeTree, wallTrims } from "./buildHouse";
+import { outline, tint } from "./selection";
 import { twoRooms } from "../walk/testHouse";
 
 describe("frameBox", () => {
@@ -139,5 +141,39 @@ describe("buildHouse", () => {
     expect(meshes(plan, "roof_1")).toEqual([]);
     expect(meshes(plan, "room_1").map((m) => m.userData.slot)).toEqual(["roomFloor"]);
     expect(meshes(plan, "wall_1").length).toBe(meshes(scene, "wall_1").length);
+  });
+});
+
+describe("selection", () => {
+  const catalogue = { materials: [], registry: new Map(), look: () => undefined, fallback: () => "none" } as unknown as MaterialCatalogue;
+  const meshesOf = (root: THREE.Object3D, id: string) => {
+    const out: THREE.Mesh[] = [];
+    root.traverse((o) => o instanceof THREE.Mesh && o.userData.objectId === id && out.push(o));
+    return out;
+  };
+  const emissive = (m: THREE.Mesh) => (m.material as THREE.MeshStandardMaterial).emissive.getHex();
+
+  it("outlines the selected object alone, and tints it, its picked surface most, without touching the others", () => {
+    const scene = buildHouse(twoRooms(), catalogue);
+    const resolution = new THREE.Vector2(800, 600);
+    expect(outline(scene, "wall_1", 0xff7a1a, resolution)).toBe(meshesOf(scene, "wall_1").length);
+    const lines: THREE.Object3D[] = [];
+    scene.traverse((o) => o instanceof LineSegments2 && lines.push(o));
+    // One line seen, one faint line through what hides it, per mesh of the wall.
+    expect(lines).toHaveLength(2 * meshesOf(scene, "wall_1").length);
+    expect(lines.every((l) => l.parent?.userData.objectId === "wall_1")).toBe(true);
+
+    tint(scene, { selected: { id: "wall_1", slot: "wallLeft" }, hovered: "wall_2", selectedColor: 0xff7a1a, hoverColor: 0xffffff });
+    const [left] = meshesOf(scene, "wall_1").filter((m) => m.userData.slot === "wallLeft");
+    const [right] = meshesOf(scene, "wall_1").filter((m) => m.userData.slot === "wallRight");
+    const other = meshesOf(scene, "wall_3")[0]!;
+    expect(emissive(left!)).not.toBe(0);
+    expect(new THREE.Color(emissive(left!)).r).toBeGreaterThan(new THREE.Color(emissive(right!)).r);
+    expect(emissive(meshesOf(scene, "wall_2")[0]!)).not.toBe(0);
+    expect(emissive(other)).toBe(0);
+
+    tint(scene, { selected: { id: "wall_1" }, hovered: null, plain: true, selectedColor: 0xff7a1a, hoverColor: 0xffffff });
+    expect(meshesOf(scene, "wall_1").every((m) => emissive(m) === 0)).toBe(true);
+    disposeTree(scene);
   });
 });

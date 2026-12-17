@@ -355,22 +355,3 @@ export function disposeTree(root: THREE.Object3D): void {
     for (const m of Array.isArray(o.material) ? o.material : [o.material]) m.dispose();
   });
 }
-
-
-export interface Highlight {
-  id: string;
-  /** One surface of the object; without it the whole object lights up. */
-  slot?: SurfaceSlot;
-}
-
-/** Tints the meshes drawing `target`, its picked surface strongest. Materials are per mesh, so nothing else changes colour. */
-export function highlight(root: THREE.Object3D, target: Highlight | null, tone = 0x2a5cff): void {
-  root.traverse((o) => {
-    if (!(o instanceof THREE.Mesh)) return;
-    const on = target !== null && o.userData.objectId === target.id;
-    const strength = !on ? 0 : !target.slot || o.userData.slot === target.slot ? 0.45 : 0.1;
-    for (const m of Array.isArray(o.material) ? o.material : [o.material]) {
-      if (m instanceof THREE.MeshStandardMaterial) m.emissive.setHex(strength ? tone : 0x000000).multiplyScalar(strength || 1);
-    }
-  });
-}

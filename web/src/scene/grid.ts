@@ -38,11 +38,12 @@ export interface Grid {
   mesh: THREE.Mesh;
   /** Centres the grid under the orbit target and sizes it to the camera's distance. */
   update(target: THREE.Vector3, distance: number): void;
+  setColors(minor: THREE.ColorRepresentation, major: THREE.ColorRepresentation): void;
   dispose(): void;
 }
 
-/** A metre grid on the ground (1 m minor, 5 m major lines), dark on the green ground, fading with distance. */
-export function createGrid(minor = 0x2f5f24, major = 0x163010): Grid {
+/** A metre grid on the ground (1 m minor, 5 m major lines), fading with distance. */
+export function createGrid(minor: THREE.ColorRepresentation = 0x2c3036, major: THREE.ColorRepresentation = 0x434951): Grid {
   const geometry = new THREE.PlaneGeometry(1, 1);
   const material = new THREE.ShaderMaterial({
     vertexShader: VERTEX,
@@ -72,6 +73,10 @@ export function createGrid(minor = 0x2f5f24, major = 0x163010): Grid {
       material.uniforms.uCentre.value.set(target.x, 0, target.z);
       mesh.position.set(target.x, 0.005, target.z);
       mesh.scale.setScalar(radius * 2);
+    },
+    setColors(minor, major) {
+      material.uniforms.uMinor.value.set(minor);
+      material.uniforms.uMajor.value.set(major);
     },
     dispose() {
       geometry.dispose();
