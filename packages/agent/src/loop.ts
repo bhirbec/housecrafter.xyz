@@ -181,6 +181,42 @@ function houseGaps(house: House): Gap[] {
  */
 const COLLATERAL = new Set(['issue', 'interior_window', 'room_without_door', 'unreachable_room', 'passage_room', 'no_entry_door', 'room_overlap', 'room_without_window', 'room_without_fixture', 'detached_room']);
 
+const NUMBER_WORDS: Record<string, number> = { a: 1, an: 1, one: 1, single: 1, two: 2, double: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10 };
+// A figure may be glued to the word before it ("with4brs"); a number word needs its own start.
+const COUNT = `(\\d+|\\b(?:${Object.keys(NUMBER_WORDS).join('|')}))`;
+const WANTED: { what: string; pattern: RegExp }[] = [
+  { what: 'bedroom', pattern: new RegExp(`${COUNT}[\\s-]*(?:bed(?:room)?s?|brs?)\\b`, 'i') },
+  { what: 'bathroom', pattern: new RegExp(`${COUNT}[\\s-]*(?:bath(?:room)?s?|ba)\\b`, 'i') },
+  { what: 'storey', pattern: new RegExp(`${COUNT}[\\s-]*(?:stor(?:e?y|e?ys|ies)|floors?|levels?)\\b`, 'i') },
+];
+
+/**
+ * How many bedrooms, bathrooms and storeys a request for a house names ("four-bedroom", "2 baths",
+ * "two-storey"). Asked for four bedrooms, gpt-5.4-mini built three and answered that there were four:
+ * the figures a person gave are checked against the house, not against the answer.
+ */
+export function requestedCounts(prompt: string): Record<string, number> {
+  const out: Record<string, number> = {};
+  for (const { what, pattern } of WANTED) {
+    const found = pattern.exec(prompt)?.[1]?.toLowerCase();
+    const count = found === undefined ? NaN : (NUMBER_WORDS[found] ?? Number(found));
+    if (Number.isInteger(count) && count > 0 && count <= 20) out[what] = count;
+  }
+  return out;
+}
+
+/** What of `wanted` the house does not hold yet, as sentences. */
+function missingCounts(house: House, wanted: Record<string, number>): string[] {
+  const have: Record<string, number> = {
+    bedroom: house.rooms.filter((r) => r.usage === 'bedroom').length,
+    bathroom: house.rooms.filter((r) => r.usage === 'bathroom').length,
+    storey: house.levels.filter((l) => house.rooms.some((r) => r.levelId === l.id)).length,
+  };
+  return Object.entries(wanted)
+    .filter(([what, count]) => have[what]! < count)
+    .map(([what, count]) => `The request asks for ${plural(count, what)} and the house has ${have[what]}`);
+}
+
 /**
  * A request for a house, as opposed to one edit of it: only then is a room left without a door or a
  * window the agent's to fix. Asked for "a WC in the bedroom", it must not be sent back to move it.
@@ -216,7 +252,10 @@ export async function runTurn(options: TurnOptions): Promise<TurnResult> {
   let repeats = 0;
   let empty = false;
   let sideEffectsShown = false;
-  const opened = () => (history.state === before ? [] : houseGaps(history.state).filter((g) => !known.has(g.text)));
+  let pressed = false;
+  const wanted = whole ? requestedCounts(options.prompt) : {};
+  const opened = (): Gap[] =>
+    history.state === before ? [] : [...missingCounts(history.state, wanted).map((text) => ({ kind: 'request', text })), ...houseGaps(history.state).filter((g) => !known.has(g.text))];
   const newGaps = () => opened().map((g) => g.text);
   const finish = (stop: TurnResult['stop'], error?: string): TurnResult => ({
     messages,
@@ -255,10 +294,18 @@ export async function runTurn(options: TurnOptions): Promise<TurnResult> {
         // got a 1.2 m door passed off as the 5 m one that was asked for.
         const admitted = /\bnot done\b/i.test(reply.message.content);
         const refused = admitted ? [] : pending.filter((p) => !p.shown);
-        // An edit is shown what it newly opened once, to mend or to own; a whole house is held to all of it.
-        const gaps = refused.length || admitted || (!whole && sideEffectsShown) ? [] : opened().filter((g) => whole || COLLATERAL.has(g.kind)).map((g) => g.text);
-        if ((refused.length === 0 && gaps.length === 0) || corrections >= MAX_CORRECTIONS) return finish('done');
+        // "Not done" with nothing refused is a house given up on, not one the house said no to: asked for brick and oak,
+        // gpt-5.4-mini answered "Not done: red brick facade and oak floors" without a call for either.
+        const gaveUp = whole && admitted && pending.length === 0 && !pressed;
+        // An edit is shown what it newly opened once, to mend or to own; a whole house is held to all of it, "Not done" or not.
+        const gaps = refused.length || (admitted && !whole) || (!whole && sideEffectsShown) ? [] : opened().filter((g) => whole || COLLATERAL.has(g.kind)).map((g) => g.text);
+        if ((refused.length === 0 && gaps.length === 0 && !gaveUp) || corrections >= MAX_CORRECTIONS) return finish('done');
         corrections++;
+        if (gaveUp && gaps.length === 0) {
+          pressed = true;
+          sendBack('Your answer says "Not done", but the house refused nothing this turn. Do what is left with the tools (apply_material_to_group dresses a facade, every floor or a room in one call), then answer; "Not done" is for what a tool refused or no tool does.');
+          continue;
+        }
         if (refused.some((p) => p.retryable)) {
           sendBack(
             `Your last tool round left ${refused.length} refused edit(s) unresolved: ${refused.map((p) => p.text).join('; ')}. The house list has every wall's real ends and length and what each room touches. Retry each where it fits (add_door with between, add_window with roomId find the wall for you), or say exactly which could not be done and why. Do not offer to continue later.`,

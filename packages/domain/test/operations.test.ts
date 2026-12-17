@@ -199,11 +199,19 @@ describe('materials', () => {
     expect(refused(h, 'apply_material_to_group', { group: 'floors', materialId: 'WoodFloor051', roomId: 'room_9' })).toMatchObject({ code: 'not_found', field: 'roomId' });
   });
 
-  it('takes a material by its exact name, and names the closest when it knows none', () => {
+  it('takes a material by its name or by words only it has, and names the closest when several or none fit', () => {
     expect(ok(h, 'apply_material', { target: 'roof_1', slot: 'roof', materialId: 'rectangular slate roof' }).roofs[0]!.material).toBe('RoofingTiles003');
-    const e = refused(h, 'apply_material', { target: 'wall_1', slot: 'wallLeft', materialId: 'red bricks' });
+    // "pale blue" is every word of one material's name; "red bricks" too, plural and all.
+    expect(ok(h, 'apply_material_to_group', { group: 'room_walls', roomId: 'Kitchen', materialId: 'pale blue' }).walls.some((w) => w.materials.left === 'Paint004' || w.materials.right === 'Paint004')).toBe(true);
+    expect(ok(h, 'apply_material', { target: 'wall_1', slot: 'wallLeft', materialId: 'red bricks' }).walls[0]!.materials.left).toBe('Bricks059');
+    // "brick" fits two: the house names them and applies neither.
+    const e = refused(h, 'apply_material', { target: 'wall_1', slot: 'wallLeft', materialId: 'brick' });
     expect(e).toMatchObject({ code: 'not_found', field: 'materialId' });
-    expect(e.message).toBe('Unknown material red bricks; on a wall face the closest are Bricks059 "Red brick", Bricks105 "Buff brick"');
+    expect(e.message).toBe('Unknown material brick; on a wall face the closest are Bricks059 "Red brick", Bricks105 "Buff brick"');
+    // What was described exists but goes elsewhere: said before anything that fits is offered.
+    expect(refused(h, 'apply_material', { target: 'roof_1', slot: 'roof', materialId: 'oak strip' }).message).toBe(
+      'Unknown material oak strip; the closest, WoodFloor051 "Light oak strip floor", cannot go on a roof',
+    );
     expect(refused(h, 'apply_material', { target: 'wall_1', slot: 'wallLeft', materialId: 'zzz' }).message).toBe('Unknown material zzz; list_materials has the catalogue');
   });
 

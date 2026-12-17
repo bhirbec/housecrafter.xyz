@@ -1485,7 +1485,7 @@
               "string",
               "null"
             ],
-            "description": "Material id (or its exact name) from the catalogue, or null to clear."
+            "description": "Material id from the catalogue, or its name (\"Pale blue paint\"); null to clear."
           }
         },
         "required": [
@@ -1519,7 +1519,7 @@
           },
           "materialId": {
             "type": "string",
-            "description": "Material id (or its exact name) from the catalogue."
+            "description": "Material id from the catalogue, or its name (\"Red brick\")."
           },
           "roomId": {
             "type": "string",

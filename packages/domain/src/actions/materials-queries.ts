@@ -65,7 +65,7 @@ export const applyMaterial = defineAction<{ target: Id; slot: SurfaceSlot; mater
     {
       target: S.id('Id of the wall, room, opening, roof, stair, fixture, column, railing or chimney.'),
       slot: { type: 'string', enum: SURFACE_SLOTS },
-      materialId: { type: ['string', 'null'], description: 'Material id (or its exact name) from the catalogue, or null to clear.' },
+      materialId: { type: ['string', 'null'], description: 'Material id from the catalogue, or its name ("Pale blue paint"); null to clear.' },
     },
     ['target', 'slot', 'materialId'],
   ),
@@ -73,7 +73,7 @@ export const applyMaterial = defineAction<{ target: Id; slot: SurfaceSlot; mater
     let material: MaterialInfo | undefined;
     if (materialId !== null) {
       if (!ctx.materials) return fail('unsupported', 'No material catalogue is loaded', 'materialId');
-      material = findMaterial(ctx.materials, materialId);
+      material = findMaterial(ctx.materials, materialId, slot);
       const err = checkMaterial(ctx.materials, material?.id ?? materialId, slot);
       if (err) return { ok: false, error: err };
     }
@@ -137,7 +137,7 @@ export const applyMaterialToGroup = defineAction<{ group: SurfaceGroup; material
   input_schema: S.object(
     {
       group: { type: 'string', enum: SURFACE_GROUPS },
-      materialId: { type: 'string', description: 'Material id (or its exact name) from the catalogue.' },
+      materialId: { type: 'string', description: 'Material id from the catalogue, or its name ("Red brick").' },
       roomId: S.id('Only this room’s surfaces: its id, or its name when only one room has it.'),
     },
     ['group', 'materialId'],
@@ -148,9 +148,9 @@ export const applyMaterialToGroup = defineAction<{ group: SurfaceGroup; material
     if (found && 'error' in found) return fail('not_found', found.error, 'roomId');
     const room = found;
     const surfaces = groupSurfaces(state, group, room?.id);
-    const material = findMaterial(ctx.materials, materialId);
     // Checked on the group's slot even with nothing to cover, so a material that cannot go there is refused for that reason.
     const slot: SurfaceSlot = surfaces[0]?.slot ?? GROUP_SLOTS[group];
+    const material = findMaterial(ctx.materials, materialId, slot);
     const err = checkMaterial(ctx.materials, material?.id ?? materialId, slot);
     if (err) return { ok: false, error: err };
     const where = room ? ` of ${room.name} (${room.id})` : '';

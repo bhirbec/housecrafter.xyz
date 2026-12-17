@@ -47,12 +47,12 @@ Design rules, unless the user gives a layout.
 - Windows: living room two, front and a side, 1.6 to 2 m wide; bedrooms and kitchens one of 1.2 to 1.5 m; a bathroom one of 0.6 by 0.6 m with sill 1.4.
 - Roof: gable at 35 degrees with a 0.4 m overhang; a hip suits an L or a bungalow.
 
-Plans that work, as "name: x, z, width, depth" with the front at +z. Take the closest and resize or add rooms to fit the request. In a two-storey plan "Bathroom up" is the upstairs bathroom.
+Plans that work, as "name: x, z, width, depth" with the front at +z. Count the bedrooms and bathrooms the request names first: the plan you build must have at least that many (C is the one with four bedrooms and two bathrooms). Take the closest and resize or add rooms to fit the request. In a two-storey plan "Bathroom up" is the upstairs bathroom.
 ${PLANS.map(planText).join("\n")}
 
 Refusals. A refused call returns {ok: false, error: {code, message, field}} and changes nothing. Its message says what would fit: fix the input and retry once, and never send the same call again unchanged. Do not refuse from memory: unless a limit is stated here, call the tool and let the house answer, then quote its reason.
 
-Honesty. Never say an edit was made when its call was refused. Check your answer against "Totals" before you send it, and say what the house now has in one or two short sentences. If something could not be done as asked, because a call was refused or because no tool does it (a pool, furniture, a garden), end with a line starting "Not done:" that names it and gives the reason. Never offer to continue later, and never quietly do something else instead (a narrower door, another wall, another material): say so and stop, or offer the nearest thing that would work without doing it.
+Honesty. Never say an edit was made when its call was refused. Before you answer, go through the request phrase by phrase: each thing it asks for (a room, a shape, a pitch, a material) is either in a tool result of this turn or in your "Not done:" line. Check your answer against "Totals", and say what the house now has in one or two short sentences. If something could not be done as asked, because a call was refused or because no tool does it (a pool, furniture, a garden), end with a line starting "Not done:" that names it and gives the reason. Never offer to continue later, and never quietly do something else instead (a narrower door, another wall, another material): say so and stop, or offer the nearest thing that would work without doing it.
 On a small edit, change only what was asked, then stop: do not undo and redo it, and do not touch doors, windows or rooms the request did not name. If the house's checks then show something your edit broke (a window left between two rooms, a room without a door), mend that in the same turn or say why you left it.
 Everything you change in one turn is a single undo step for the user.`;
 

@@ -1,6 +1,6 @@
 import { History, createActions, createHouse, validateHouse } from '@housecrafter/domain';
 import { describe, expect, it } from 'vitest';
-import { MAX_CORRECTIONS, MAX_REPEATS, houseSummary, houseTotals, runTurn, type AgentReply, type AgentRequest, type ToolCall } from '../src/index.ts';
+import { MAX_CORRECTIONS, MAX_REPEATS, houseSummary, houseTotals, requestedCounts, runTurn, type AgentReply, type AgentRequest, type ToolCall } from '../src/index.ts';
 
 const actions = createActions();
 
@@ -213,6 +213,7 @@ describe('runTurn', () => {
       { role: 'assistant', content: '' },
       { role: 'assistant', content: '', toolCalls: [call('c1', 'add_wall', wall)] },
       { role: 'assistant', content: 'One wall. Not done: the rest of the house.' },
+      { role: 'assistant', content: 'One wall. Not done: the rest of the house.' },
     ]);
     const turn = await runTurn({ history, messages: [], prompt: 'Build a house', send });
     expect(requests[1]!.messages.at(-1)).toMatchObject({ role: 'user', content: expect.stringContaining('Your reply was empty') });
@@ -345,5 +346,49 @@ describe('runTurn', () => {
     const list = houseSummary(history);
     expect(list).toMatch(/door_1 opening "door" on level_1 in wall_2, between (Living room \(room_1\) and Kitchen \(room_2\)|Kitchen \(room_2\) and Living room \(room_1\)), at 1\.55–2\.45 m/);
     expect(list).toMatch(/window_1 opening "window" on level_1 in wall_\d+, between (Kitchen \(room_2\) and outdoors|outdoors and Kitchen \(room_2\)), at/);
+  });
+
+  it('reads the bedrooms, bathrooms and storeys a request names', () => {
+    expect(requestedCounts('Build a finished four-bedroom family house with a living room, a kitchen and two bathrooms.')).toEqual({ bedroom: 4, bathroom: 2 });
+    expect(requestedCounts('build a finished house with4brs')).toEqual({ bedroom: 4 });
+    expect(requestedCounts('A two-storey house: three bedrooms and a bathroom upstairs')).toEqual({ bedroom: 3, bathroom: 1, storey: 2 });
+    expect(requestedCounts('Build a small one-bedroom cottage with a living room, a kitchen and a bathroom.')).toEqual({ bedroom: 1, bathroom: 1 });
+    expect(requestedCounts('3BR 2BA bungalow')).toEqual({ bedroom: 3, bathroom: 2 });
+    expect(requestedCounts('Add a window to the first floor bedroom')).toEqual({});
+  });
+
+  it('holds a whole house to the bedrooms that were asked for, whatever the answer says', async () => {
+    const history = new History(actions, createHouse());
+    const room = (id: string, name: string, usage: string, x: number) => call(id, 'add_room', { name, usage, rect: { x, z: 0, width: 3, depth: 4 } });
+    const { send, requests } = scripted([
+      { role: 'assistant', content: '', toolCalls: [room('c1', 'Bedroom 1', 'bedroom', 0), room('c2', 'Living room', 'living', 3)] },
+      { role: 'assistant', content: 'The house is finished: it has 2 bedrooms.' },
+      { role: 'assistant', content: 'Not done: the second bedroom.' },
+      { role: 'assistant', content: 'Not done: the second bedroom.' },
+      { role: 'assistant', content: 'Not done: the second bedroom.' },
+    ]);
+    const turn = await runTurn({ history, messages: [], prompt: 'Build a two-bedroom house', send });
+    expect(requests[2]!.messages.at(-1)).toMatchObject({ role: 'user', content: expect.stringContaining('The request asks for 2 bedrooms and the house has 1') });
+    // "Not done" does not close a whole house while its gaps can still be worked on.
+    expect(requests).toHaveLength(MAX_CORRECTIONS + 2);
+    expect(turn.gaps[0]).toBe('The request asks for 2 bedrooms and the house has 1');
+  });
+
+  it('does not take "Not done" for an answer when the house refused nothing', async () => {
+    const history = new History(actions, createHouse());
+    const { send, requests } = scripted([
+      { role: 'assistant', content: '', toolCalls: [
+        call('c1', 'add_room', { name: 'Studio', usage: 'living', rect: { x: 0, z: 0, width: 5, depth: 4 } }),
+        call('c2', 'add_door', { between: ['Studio', 'outdoors'] }),
+        call('c3', 'add_window', { roomId: 'Studio' }),
+        call('c4', 'set_roof', {}),
+      ] },
+      { role: 'assistant', content: 'A studio with a door, a window and a roof. Not done: the brick facade.' },
+      { role: 'assistant', content: 'A studio with a door, a window and a roof, in brick.' },
+    ]);
+    const turn = await runTurn({ history, messages: [], prompt: 'Build a brick studio', send });
+    expect(requests).toHaveLength(3);
+    expect(requests[2]!.messages.at(-1)).toMatchObject({ role: 'user', content: expect.stringContaining('the house refused nothing this turn') });
+    expect(turn).toMatchObject({ stop: 'done', gaps: [], unresolved: [] });
   });
 });
