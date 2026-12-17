@@ -2,7 +2,7 @@ import { History, createActions, createHouse } from "@housecrafter/domain";
 import type { AgentMessage } from "@housecrafter/agent";
 import { describe, expect, it, vi } from "vitest";
 import { AGENT_URL, SIGNED_OUT, STATUS_URL, STOPPED, UNREACHABLE, agentStatus, createSend } from "./api";
-import { entries, runAgentTurn, type AgentStore } from "./turn";
+import { entries, groupLog, runAgentTurn, shortfall, type AgentStore } from "./turn";
 
 /** The store's shape over a real History: each `apply` groups its own edits and `turn` wraps them in one step, as `useHouseStore` does. */
 function fakeStore() {
@@ -64,6 +64,12 @@ describe("agent turn", () => {
     expect(lines[1]!.text).toMatch(/^Added wall wall_/);
     expect(lines[2]!.text).toMatch(/^add_wall refused: invalid_input /);
     expect(lines[3]!.text).toBe("Added one 4 m wall.");
+    // The tab folds the edit and the refusal into one block, and the edit can select the wall it made.
+    expect(lines[1]!.ids).toEqual([store.house.walls[0]!.id]);
+    const shown = groupLog([...lines, ...shortfall({ unresolved: [], gaps: [], notices: ["Room has no door"] })]);
+    // The loop's check folds into its own block between the two answers.
+    expect(shown.map((item) => item.kind)).toEqual(["user", "activity", "agent", "activity", "agent", "notice"]);
+    expect(shown[1]!.kind === "activity" && shown[1]!.entries.map((e) => e.kind)).toEqual(["action", "refused"]);
 
     expect(store.history.undo()).toBe(true);
     expect(store.house.walls).toHaveLength(0);

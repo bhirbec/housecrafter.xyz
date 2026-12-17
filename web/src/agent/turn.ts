@@ -4,10 +4,11 @@ import type { HouseStore } from "../house/useHouseStore";
 
 export type AgentStore = Pick<HouseStore, "house" | "apply" | "turn">;
 
-/** One line of the Agent tab. */
+/** One line of the Agent tab; an applied edit carries the ids it changed, so a click can select them. */
 export interface Entry {
-  kind: "user" | "agent" | "action" | "refused" | "error" | "check" | "undone";
+  kind: "user" | "agent" | "action" | "refused" | "error" | "check" | "undone" | "notice";
   text: string;
+  ids?: string[];
 }
 
 /**
@@ -69,7 +70,7 @@ export function entries(messages: AgentMessage[]): Entry[] {
     if (m.role === "assistant") return m.content.trim() ? [{ kind: "agent", text: m.content.trim() }] : [];
     const result = JSON.parse(m.content) as ToolResult;
     if (!result.ok) return [{ kind: "refused", text: `${m.name} refused: ${result.error.code} ${result.error.message}` }];
-    return result.changes.map((c) => ({ kind: "action", text: c.text }));
+    return result.changes.map((c) => ({ kind: "action", text: c.text, ids: c.ids }));
   });
 }
 
@@ -79,8 +80,24 @@ export function shortfall(turn: Pick<TurnResult, "unresolved" | "gaps" | "notice
   if (turn.stop === "stalled") out.push({ kind: "error", text: "The agent kept sending an edit the house refuses, so it was stopped. What it did is kept; Undo removes it." });
   if (turn.unresolved.length) out.push({ kind: "undone", text: `Not done — the house refused: ${turn.unresolved.join("; ")}.` });
   if (turn.gaps.length) out.push({ kind: "undone", text: `Left to fix: ${turn.gaps.join("; ")}.` });
-  if (turn.notices.length) out.push({ kind: "check", text: `Now in Checks: ${turn.notices.join("; ")}.` });
+  if (turn.notices.length) out.push({ kind: "notice", text: `Now in Checks: ${turn.notices.join("; ")}.` });
   // Counted from the house, whatever the answer above says.
-  if (turn.totals && (turn.gaps.length || turn.unresolved.length)) out.push({ kind: "check", text: `The house now has ${turn.totals}.` });
+  if (turn.totals && (turn.gaps.length || turn.unresolved.length)) out.push({ kind: "notice", text: `The house now has ${turn.totals}.` });
+  return out;
+}
+
+/** The log as the tab draws it: a run of edits, refusals and the loop's checks between two messages is one activity block. */
+export type LogItem = Entry | { kind: "activity"; entries: Entry[] };
+
+const ACTIVITY = new Set<Entry["kind"]>(["action", "refused", "check"]);
+
+export function groupLog(log: Entry[]): LogItem[] {
+  const out: LogItem[] = [];
+  for (const entry of log) {
+    const last = out.at(-1);
+    if (!ACTIVITY.has(entry.kind)) out.push(entry);
+    else if (last?.kind === "activity") last.entries.push(entry);
+    else out.push({ kind: "activity", entries: [entry] });
+  }
   return out;
 }

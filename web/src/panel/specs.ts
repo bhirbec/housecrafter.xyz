@@ -4,7 +4,7 @@ import type { Field } from "./ActionForm";
 type Values = Record<string, unknown>;
 type Initial = Record<string, unknown>;
 
-const num = (key: string, label: string): Field => ({ key, label, kind: "number" });
+const num = (key: string, label: string, unit = "m"): Field => ({ key, label, kind: "number", unit });
 const text = (key: string, label: string): Field => ({ key, label, kind: "text" });
 const select = (key: string, label: string, values: readonly string[], labels?: string[]): Field => ({
   key,
@@ -16,7 +16,11 @@ const select = (key: string, label: string, values: readonly string[], labels?: 
 export interface ObjectEntry {
   id: string;
   group: string;
+  /** Name and detail in one line, for a select. */
   label: string;
+  name: string;
+  meta: string;
+  icon: string;
 }
 
 export const GROUPS = ["Levels", "Rooms", "Walls", "Doors & windows", "Roof", "Stairs & railings", "Fixtures", "Columns"] as const;
@@ -27,19 +31,22 @@ const metres = (v: number) => `${Number(v.toFixed(2))} m`;
 const length = (a: Point2, b: Point2) => Math.hypot(b.x - a.x, b.z - a.z);
 export const fixtureName = (kind: string) => FIXTURE_NAMES[kind] ?? cap(kind);
 
+const KITCHEN = new Set(["countertop", "sink", "cabinet"]);
+
 export function listObjects(house: House): ObjectEntry[] {
   const level = (id: string) => house.levels.find((l) => l.id === id)?.name ?? id;
+  const entry = (id: string, group: string, icon: string, name: string, meta: string): ObjectEntry => ({ id, group, icon, name, meta, label: `${name} · ${meta}` });
   return [
-    ...house.levels.map((l) => ({ id: l.id, group: "Levels", label: `${l.name} · ${metres(l.elevation)}` })),
-    ...house.rooms.map((r) => ({ id: r.id, group: "Rooms", label: `${r.name} · ${r.usage}` })),
-    ...house.walls.map((w) => ({ id: w.id, group: "Walls", label: `${w.id} · ${metres(length(w.start, w.end))} · ${level(w.levelId)}` })),
-    ...house.openings.map((o) => ({ id: o.id, group: "Doors & windows", label: `${cap(o.kind)} ${o.id} · ${o.wallId}` })),
-    ...house.roofs.map((r) => ({ id: r.id, group: "Roof", label: `${cap(r.shape)} roof` })),
-    ...house.chimneys.map((c) => ({ id: c.id, group: "Roof", label: `Chimney ${c.id}` })),
-    ...house.stairs.map((s) => ({ id: s.id, group: "Stairs & railings", label: `Stair ${s.id} · ${level(s.fromLevelId)} → ${level(s.toLevelId)}` })),
-    ...house.railings.map((r) => ({ id: r.id, group: "Stairs & railings", label: `${cap(r.kind)} ${r.id} · ${metres(length(r.start, r.end))}` })),
-    ...house.fixtures.map((f) => ({ id: f.id, group: "Fixtures", label: `${fixtureName(f.kind)} ${f.id}` })),
-    ...house.columns.map((c) => ({ id: c.id, group: "Columns", label: `${cap(c.shape)} column ${c.id}` })),
+    ...house.levels.map((l) => entry(l.id, "Levels", "level", l.name, metres(l.elevation))),
+    ...house.rooms.map((r) => entry(r.id, "Rooms", "room", r.name, r.usage)),
+    ...house.walls.map((w) => entry(w.id, "Walls", "wall", w.id, `${metres(length(w.start, w.end))} · ${level(w.levelId)}`)),
+    ...house.openings.map((o) => entry(o.id, "Doors & windows", o.kind, `${cap(o.kind)} ${o.id}`, `${metres(o.width)} · ${o.wallId}`)),
+    ...house.roofs.map((r) => entry(r.id, "Roof", "add-roof", `${cap(r.shape)} roof`, `${r.pitch}°`)),
+    ...house.chimneys.map((c) => entry(c.id, "Roof", "add-roof", `Chimney ${c.id}`, `${metres(c.width)} × ${metres(c.depth)}`)),
+    ...house.stairs.map((s) => entry(s.id, "Stairs & railings", "add-stairs", `Stair ${s.id}`, `${level(s.fromLevelId)} → ${level(s.toLevelId)}`)),
+    ...house.railings.map((r) => entry(r.id, "Stairs & railings", "railing", `${cap(r.kind)} ${r.id}`, metres(length(r.start, r.end)))),
+    ...house.fixtures.map((f) => entry(f.id, "Fixtures", KITCHEN.has(f.kind) ? "add-kitchen" : "add-bathroom", `${fixtureName(f.kind)} ${f.id}`, house.rooms.find((r) => r.id === f.roomId)?.name ?? "")),
+    ...house.columns.map((c) => entry(c.id, "Columns", "column", `${cap(c.shape)} column ${c.id}`, metres(c.height))),
   ];
 }
 
@@ -77,7 +84,7 @@ export function editSpec(house: House, id: string): EditSpec | null {
   if (level) {
     return {
       title: `Level · ${level.name}`,
-      fields: [text("name", "Name"), num("elevation", "Elevation (m)"), num("height", "Height (m)")],
+      fields: [text("name", "Name"), num("elevation", "Elevation"), num("height", "Height")],
       initial: { ...level },
       action: "update_level",
       input: (v) => ({ id, ...v }),
@@ -90,7 +97,7 @@ export function editSpec(house: House, id: string): EditSpec | null {
     const faces = wallFaceLabels(house, wall);
     return {
       title: `Wall ${wall.id}`,
-      fields: [num("start.x", "Start x (m)"), num("start.z", "Start z (m)"), num("end.x", "End x (m)"), num("end.z", "End z (m)"), num("thickness", "Thickness (m)"), num("height", "Height (m)")],
+      fields: [num("start.x", "Start x"), num("start.z", "Start z"), num("end.x", "End x"), num("end.z", "End z"), num("thickness", "Thickness"), num("height", "Height")],
       initial: { "start.x": wall.start.x, "start.z": wall.start.z, "end.x": wall.end.x, "end.z": wall.end.z, thickness: wall.thickness, height: wall.height },
       action: "update_wall",
       input: (v) => ({ id, ...v, ...merged(v, "start", wall.start), ...merged(v, "end", wall.end) }),
@@ -122,10 +129,10 @@ export function editSpec(house: House, id: string): EditSpec | null {
     return {
       title: `${door ? "Door" : "Window"} ${opening.id} · ${opening.wallId}`,
       fields: [
-        num("offset", "From wall start (m)"),
-        num("width", "Width (m)"),
-        num("height", "Height (m)"),
-        ...(door ? [select("hinge", "Hinge", ["left", "right"]), select("swing", "Opens", ["in", "out"], ["to the wall’s left", "to the wall’s right"])] : [num("sill", "Sill height (m)")]),
+        num("offset", "From wall start"),
+        num("width", "Width"),
+        num("height", "Height"),
+        ...(door ? [select("hinge", "Hinge", ["left", "right"]), select("swing", "Opens", ["in", "out"], ["to the wall’s left", "to the wall’s right"])] : [num("sill", "Sill height")]),
       ],
       initial: { ...opening },
       action: "update_opening",
@@ -141,7 +148,7 @@ export function editSpec(house: House, id: string): EditSpec | null {
   if (roof) {
     return {
       title: `${cap(roof.shape)} roof`,
-      fields: [select("shape", "Shape", ROOF_SHAPES, ["Flat", "Gable", "Hip"]), num("pitch", "Pitch (°)"), num("overhang", "Overhang (m)")],
+      fields: [select("shape", "Shape", ROOF_SHAPES, ["Flat", "Gable", "Hip"]), num("pitch", "Pitch", "°"), num("overhang", "Overhang")],
       initial: { ...roof },
       action: "update_roof",
       input: (v) => ({ id, ...v }),
@@ -153,7 +160,7 @@ export function editSpec(house: House, id: string): EditSpec | null {
   if (stair) {
     return {
       title: `Stair ${stair.id}`,
-      fields: [num("position.x", "x (m)"), num("position.z", "z (m)"), num("rotation", "Rotation (°)"), num("width", "Width (m)"), num("run", "Run (m)")],
+      fields: [num("position.x", "x"), num("position.z", "z"), num("rotation", "Rotation", "°"), num("width", "Width"), num("run", "Run")],
       initial: { "position.x": stair.position.x, "position.z": stair.position.z, rotation: stair.rotation, width: stair.width, run: stair.run },
       action: "update_stair",
       input: (v) => ({ id, ...v, ...merged(v, "position", stair.position) }),
@@ -166,12 +173,12 @@ export function editSpec(house: House, id: string): EditSpec | null {
     return {
       title: `${fixtureName(fixture.kind)} ${fixture.id}`,
       fields: [
-        num("position.x", "x (m)"),
-        num("position.z", "z (m)"),
-        num("rotation", "Rotation (°)"),
-        num("size.width", "Width (m)"),
-        num("size.depth", "Depth (m)"),
-        num("size.height", "Height (m)"),
+        num("position.x", "x"),
+        num("position.z", "z"),
+        num("rotation", "Rotation", "°"),
+        num("size.width", "Width"),
+        num("size.depth", "Depth"),
+        num("size.height", "Height"),
       ],
       initial: {
         "position.x": fixture.position.x,
@@ -191,7 +198,7 @@ export function editSpec(house: House, id: string): EditSpec | null {
   if (column) {
     return {
       title: `Column ${column.id}`,
-      fields: [num("position.x", "x (m)"), num("position.z", "z (m)"), select("shape", "Shape", ["square", "round"], ["Square", "Round"]), num("size", "Size (m)"), num("height", "Height (m)")],
+      fields: [num("position.x", "x"), num("position.z", "z"), select("shape", "Shape", ["square", "round"], ["Square", "Round"]), num("size", "Size"), num("height", "Height")],
       initial: { "position.x": column.position.x, "position.z": column.position.z, shape: column.shape, size: column.size, height: column.height },
       action: "update_column",
       input: (v) => ({ id, ...v, ...merged(v, "position", column.position) }),
@@ -203,7 +210,7 @@ export function editSpec(house: House, id: string): EditSpec | null {
   if (railing) {
     return {
       title: `${cap(railing.kind)} ${railing.id}`,
-      fields: [select("kind", "Kind", RAILING_KINDS, ["Guardrail", "Fence"]), num("start.x", "Start x (m)"), num("start.z", "Start z (m)"), num("end.x", "End x (m)"), num("end.z", "End z (m)"), num("height", "Height (m)")],
+      fields: [select("kind", "Kind", RAILING_KINDS, ["Guardrail", "Fence"]), num("start.x", "Start x"), num("start.z", "Start z"), num("end.x", "End x"), num("end.z", "End z"), num("height", "Height")],
       initial: { kind: railing.kind, "start.x": railing.start.x, "start.z": railing.start.z, "end.x": railing.end.x, "end.z": railing.end.z, height: railing.height },
       action: "update_railing",
       input: (v) => ({ id, ...v, ...merged(v, "start", railing.start), ...merged(v, "end", railing.end) }),
@@ -215,7 +222,7 @@ export function editSpec(house: House, id: string): EditSpec | null {
   if (chimney) {
     return {
       title: `Chimney ${chimney.id}`,
-      fields: [num("position.x", "x (m)"), num("position.z", "z (m)"), num("width", "Width (m)"), num("depth", "Depth (m)"), num("height", "Height above walls (m)")],
+      fields: [num("position.x", "x"), num("position.z", "z"), num("width", "Width"), num("depth", "Depth"), num("height", "Above walls")],
       initial: { "position.x": chimney.position.x, "position.z": chimney.position.z, width: chimney.width, depth: chimney.depth, height: chimney.height },
       action: "update_chimney",
       input: (v) => ({ id, ...v, ...merged(v, "position", chimney.position) }),

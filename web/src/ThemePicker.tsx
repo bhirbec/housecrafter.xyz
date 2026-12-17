@@ -1,5 +1,4 @@
-import { useState } from "react";
-import { currentTheme, setTheme, type Theme } from "./theme";
+import { setTheme, useTheme, type Theme } from "./theme";
 
 const THEMES: { id: Theme; label: string }[] = [
   { id: "light", label: "Light" },
@@ -7,19 +6,11 @@ const THEMES: { id: Theme; label: string }[] = [
 ];
 
 export function ThemePicker() {
-  const [theme, setState] = useState<Theme>(currentTheme);
+  const theme = useTheme();
   return (
     <div className="theme-picker" role="group" aria-label="Theme">
       {THEMES.map((t) => (
-        <button
-          key={t.id}
-          type="button"
-          aria-pressed={theme === t.id}
-          onClick={() => {
-            setTheme(t.id);
-            setState(t.id);
-          }}
-        >
+        <button key={t.id} type="button" aria-pressed={theme === t.id} onClick={() => setTheme(t.id)}>
           {t.label}
         </button>
       ))}

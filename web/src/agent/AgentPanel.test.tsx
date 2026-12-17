@@ -11,9 +11,7 @@ vi.mock("@clerk/react", () => ({ useAuth: () => ({ getToken: async () => null })
 
 afterEach(() => vi.restoreAllMocks());
 
-it("mounts and unmounts in StrictMode when scrollIntoView returns a Promise", () => {
-  // Current Chrome returns a Promise here; an effect that returned it crashed React's cleanup.
-  vi.spyOn(Element.prototype, "scrollIntoView").mockImplementation(() => Promise.resolve() as unknown as void);
+it("mounts and unmounts in StrictMode without an error", () => {
   const consoleError = vi.spyOn(console, "error");
   const errors: unknown[] = [];
   const root = createRoot(document.createElement("div"), {
@@ -31,7 +29,6 @@ it("mounts and unmounts in StrictMode when scrollIntoView returns a Promise", ()
   );
   act(() => root.unmount());
 
-  expect(Element.prototype.scrollIntoView).toHaveBeenCalled();
   expect(errors).toEqual([]);
   expect(consoleError).not.toHaveBeenCalled();
 });

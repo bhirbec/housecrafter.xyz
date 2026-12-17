@@ -21,39 +21,55 @@ interface Props {
   onSlot(slot: SurfaceSlot): void;
   /** Shows a material on the model without applying it; `undefined` puts the saved one back. */
   onPreview(materialId: string | undefined): void;
-  /** Applies it through `apply_material`; answers the refusal to show, or null when done. */
+  /** Applies it through `apply_material` as one undo step; answers the refusal to show, or null when done. */
   onApply(materialId: string): string | null;
+  onUndo(): void;
   onClose(): void;
 }
 
 const size = (m: MaterialEntry) => `${m.tileSizeMeters.u} × ${m.tileSizeMeters.v} m`;
 
+/** The nearest tile in the next row up or down, for arrow keys over tiles that wrap and sit in sections. */
+function verticalNeighbour(tiles: HTMLElement[], from: HTMLElement, down: boolean): HTMLElement | undefined {
+  const r = from.getBoundingClientRect();
+  const centre = r.left + r.width / 2;
+  const rows = tiles.map((t) => ({ t, b: t.getBoundingClientRect() })).filter(({ b }) => (down ? b.top > r.top + 4 : b.top < r.top - 4));
+  if (rows.length === 0) return undefined;
+  const rowTop = down ? Math.min(...rows.map(({ b }) => b.top)) : Math.max(...rows.map(({ b }) => b.top));
+  return rows.filter(({ b }) => Math.abs(b.top - rowTop) < 4).sort((a, b) => Math.abs(a.b.left + a.b.width / 2 - centre) - Math.abs(b.b.left + b.b.width / 2 - centre))[0]?.t;
+}
+
 /**
- * Thumbnails of the materials that fit one surface. Pointing at or focusing one previews it on the
- * model, clicking chooses it, Apply commits it as one undo step; Cancel or Esc puts the model back.
+ * The materials that fit one surface of the selected object, by category. Pointing at or focusing a tile previews it
+ * on the model; a click or Enter applies it at once, as one undo step, and the browser stays open on the same surface.
  */
-export function MaterialPicker({ catalogue, title, surfaces, slot, onSlot, onPreview, onApply, onClose }: Props) {
+export function MaterialPicker({ catalogue, title, surfaces, slot, onSlot, onPreview, onApply, onUndo, onClose }: Props) {
   const surface = surfaces.find((s) => s.slot === slot) ?? surfaces[0]!;
   const inUse = surface.current ?? surface.fallback;
-  const [chosen, setChosen] = useState(inUse);
   const [category, setCategory] = useState("all");
   const [query, setQuery] = useState("");
   const [error, setError] = useState<string | null>(null);
+  const [applied, setApplied] = useState<{ id: string; slot: SurfaceSlot } | null>(null);
+  const [previewing, setPreviewing] = useState<string | null>(null);
   const grid = useRef<HTMLDivElement>(null);
   const preview = useRef(onPreview);
   preview.current = onPreview;
 
-  // A new surface starts from what it wears.
+  // Another surface starts from what it wears.
   useEffect(() => {
-    setChosen(inUse);
     setCategory("all");
     setError(null);
+    setPreviewing(null);
     preview.current(undefined);
-  }, [slot, inUse]);
+  }, [slot]);
   useEffect(() => () => preview.current(undefined), []);
-  // The material in use may sit below the fold of a long list: open on it.
+  // The material in use may sit below the fold of a long list: open on it, scrolling the list alone.
   useEffect(() => {
-    grid.current?.querySelector(".in-use")?.scrollIntoView({ block: "nearest" });
+    const tile = grid.current?.querySelector<HTMLElement>(".in-use");
+    const body = tile?.closest<HTMLElement>(".picker-body");
+    if (!tile || !body) return;
+    const top = tile.getBoundingClientRect().top - body.getBoundingClientRect().top + body.scrollTop;
+    if (top + tile.offsetHeight > body.scrollTop + body.clientHeight || top < body.scrollTop) body.scrollTop = Math.max(0, top - 8);
   }, [slot, category]);
 
   const fits = useMemo(() => catalogue.materials.filter((m) => m.allowedSlots.includes(surface.slot)), [catalogue, surface.slot]);
@@ -61,32 +77,34 @@ export function MaterialPicker({ catalogue, title, surfaces, slot, onSlot, onPre
   const words = query.trim().toLowerCase();
   const matches = (m: MaterialEntry) => !words || `${m.name} ${categoryLabel(m.category)}`.toLowerCase().includes(words);
   const shown = fits.filter((m) => (category === "all" || m.category === category) && matches(m));
+  const sections = category === "all" && !words ? categories.map((c) => ({ c, items: shown.filter((m) => m.category === c) })) : [{ c: null, items: shown }];
   // A search also says why a material it finds is not offered here.
   const others = words ? catalogue.materials.filter((m) => !m.allowedSlots.includes(surface.slot) && matches(m)) : [];
-  const picked = catalogue.materials.find((m) => m.id === chosen);
+  const current = catalogue.materials.find((m) => m.id === inUse);
+  const pointed = catalogue.materials.find((m) => m.id === previewing);
 
-  const show = (id: string) => preview.current(id === inUse ? undefined : id);
-  const choose = (m: MaterialEntry) => {
-    setChosen(m.id);
-    setError(null);
-    show(m.id);
+  const show = (id: string | null) => {
+    setPreviewing(id === inUse ? null : id);
+    preview.current(id === null || id === inUse ? undefined : id);
   };
-  const apply = (id: string) => {
-    const refusal = onApply(id);
+  const apply = (m: MaterialEntry) => {
+    if (m.id === inUse) return;
+    const refusal = onApply(m.id);
     setError(refusal);
-    if (!refusal) onClose();
+    setPreviewing(null);
+    if (!refusal) setApplied({ id: m.id, slot: surface.slot });
   };
 
   const onGridKey = (e: KeyboardEvent) => {
     const tiles = [...(grid.current?.querySelectorAll<HTMLElement>("[role=option]") ?? [])];
-    const at = tiles.indexOf(document.activeElement as HTMLElement);
+    const from = document.activeElement as HTMLElement;
+    const at = tiles.indexOf(from);
     if (at < 0) return;
-    const columns = tiles.filter((t) => t.offsetTop === tiles[0]!.offsetTop).length || 1;
-    const step = { ArrowRight: 1, ArrowLeft: -1, ArrowDown: columns, ArrowUp: -columns }[e.key];
-    const next = e.key === "Home" ? 0 : e.key === "End" ? tiles.length - 1 : step === undefined ? -1 : at + step;
-    if (next < 0 || next >= tiles.length) return;
+    const next =
+      e.key === "ArrowRight" ? tiles[at + 1] : e.key === "ArrowLeft" ? tiles[at - 1] : e.key === "Home" ? tiles[0] : e.key === "End" ? tiles.at(-1) : e.key === "ArrowDown" || e.key === "ArrowUp" ? verticalNeighbour(tiles, from, e.key === "ArrowDown") : undefined;
+    if (!next) return;
     e.preventDefault();
-    tiles[next]!.focus();
+    next.focus();
   };
 
   const tile = (m: MaterialEntry, fitsHere: boolean) => (
@@ -94,82 +112,106 @@ export function MaterialPicker({ catalogue, title, surfaces, slot, onSlot, onPre
       key={m.id}
       type="button"
       role="option"
-      aria-selected={chosen === m.id}
+      aria-selected={m.id === inUse}
       aria-disabled={!fitsHere || undefined}
       className={`material${m.id === inUse ? " in-use" : ""}${fitsHere ? "" : " unfit"}`}
       title={`${m.name} · ${categoryLabel(m.category)} · repeats every ${size(m)}`}
-      tabIndex={chosen === m.id || (!shown.some((s) => s.id === chosen) && m === shown[0]) ? 0 : -1}
-      onClick={() => (fitsHere ? choose(m) : apply(m.id))}
+      tabIndex={m.id === inUse || (!shown.some((s) => s.id === inUse) && m === shown[0]) ? 0 : -1}
+      onClick={() => apply(m)}
       onMouseEnter={() => fitsHere && show(m.id)}
       onFocus={() => fitsHere && show(m.id)}
     >
-      <img src={m.thumb} alt="" width={72} height={72} loading="lazy" draggable={false} />
+      <span className="material-swatch">
+        <img src={m.thumb} alt="" width={72} height={72} loading="lazy" draggable={false} />
+        {m.id === inUse && (
+          <span className="material-badge" aria-hidden="true">
+            <Icon name="check" size={12} />
+          </span>
+        )}
+      </span>
       <span className="material-name">{m.name}</span>
-      {m.id === inUse && (
-        <span className="material-badge">
-          <Icon name="check" />
-          In use
-        </span>
-      )}
     </button>
   );
 
+  const appliedHere = applied && applied.slot === surface.slot && applied.id === inUse ? catalogue.materials.find((m) => m.id === applied.id) : undefined;
+
   return (
     <section
-      className="picker floating"
-      role="dialog"
+      className="picker"
       aria-label={`Material for ${title}, ${surface.label}`}
       onKeyDown={(e) => {
         if (e.key !== "Escape") return;
         e.stopPropagation();
-        onClose();
+        if (previewing) show(null);
+        else onClose();
       }}
     >
       <header className="picker-head">
-        <div>
-          <h2>Material</h2>
-          <p>
-            {title} · {surface.label}
-          </p>
+        <button type="button" className="icon-button" aria-label={`Back to ${title}`} title="Back to the object" onClick={onClose}>
+          <Icon name="chevron-left" />
+        </button>
+        <div className="picker-title">
+          <h2>{surface.label}</h2>
+          <p>{title}</p>
         </div>
-        <button type="button" className="icon-button" aria-label="Cancel and close the material picker" onClick={onClose}>
-          <Icon name="close" />
+        <button type="button" className="btn" onClick={onClose}>
+          Done
         </button>
       </header>
 
       {surfaces.length > 1 && (
         <div className="segment picker-surfaces" role="tablist" aria-label="Surface">
-          {surfaces.map((s) => (
-            <button key={s.slot} type="button" role="tab" aria-selected={s.slot === surface.slot} onClick={() => onSlot(s.slot)}>
-              {s.label}
-            </button>
-          ))}
+          {surfaces.map((s) => {
+            const worn = catalogue.materials.find((m) => m.id === (s.current ?? s.fallback));
+            return (
+              <button key={s.slot} type="button" role="tab" aria-selected={s.slot === surface.slot} title={`${s.label}: ${worn?.name ?? "no material"}`} onClick={() => onSlot(s.slot)}>
+                {worn && <img src={worn.thumb} alt="" width={18} height={18} />}
+                <span>{s.label}</span>
+              </button>
+            );
+          })}
         </div>
       )}
 
+      <div className="picker-current" aria-live="polite">
+        {(pointed ?? current) && <img src={(pointed ?? current)!.thumb} alt="" width={34} height={34} />}
+        <div>
+          <span className="picker-current-label">{pointed ? "Previewing" : "In use"}</span>
+          <strong>{(pointed ?? current)?.name ?? "No material"}</strong>
+          <span className="picker-current-meta">{pointed ? `${categoryLabel(pointed.category)} · click to apply` : current ? `${categoryLabel(current.category)} · repeats every ${size(current)}` : ""}</span>
+        </div>
+      </div>
+
       {fits.length > 8 && (
         <label className="picker-search">
-          <Icon name="search" />
-          <input type="search" value={query} placeholder="Search materials" aria-label="Search materials" onChange={(e) => setQuery(e.target.value)} />
+          <Icon name="search" size={16} />
+          <input type="search" value={query} placeholder={`Search ${fits.length} materials`} aria-label="Search materials" onChange={(e) => setQuery(e.target.value)} />
         </label>
       )}
 
       {categories.length > 1 && (
         <div className="chips" role="group" aria-label="Category">
           <button type="button" aria-pressed={category === "all"} onClick={() => setCategory("all")}>
-            All {fits.length}
+            All <span className="chip-count">{fits.length}</span>
           </button>
           {categories.map((c) => (
             <button key={c} type="button" aria-pressed={category === c} onClick={() => setCategory(c)}>
-              {categoryLabel(c)}
+              {categoryLabel(c)} <span className="chip-count">{fits.filter((m) => m.category === c).length}</span>
             </button>
           ))}
         </div>
       )}
 
-      <div className="picker-body" onMouseLeave={() => show(chosen)}>
-        <div ref={grid} className="materials" role="listbox" aria-label={`Materials for ${surface.label}`} onKeyDown={onGridKey}>
-          {shown.map((m) => tile(m, true))}
+      <div className="picker-body" onMouseLeave={() => show(null)}>
+        <div ref={grid} role="listbox" aria-label={`Materials for ${surface.label}`} onKeyDown={onGridKey}>
+          {sections.map(({ c, items }) =>
+            items.length === 0 ? null : (
+              <div key={c ?? "all"} role="group" aria-label={c ? categoryLabel(c) : undefined}>
+                {c && <h3 className="picker-note">{categoryLabel(c)}</h3>}
+                <div className="materials">{items.map((m) => tile(m, true))}</div>
+              </div>
+            ),
+          )}
         </div>
         {shown.length === 0 && <p className="muted">No material for this surface matches “{query}”.</p>}
         {others.length > 0 && (
@@ -184,20 +226,29 @@ export function MaterialPicker({ catalogue, title, surfaces, slot, onSlot, onPre
 
       {error && (
         <p className="error" role="alert">
-          {error}
+          <Icon name="warning" size={16} />
+          <span>{error}</span>
         </p>
       )}
-      <footer className="picker-foot">
-        <p className="picker-chosen" aria-live="polite">
-          {picked ? `${picked.name} · repeats every ${size(picked)}` : ""}
+      {/* Always one line here, so tiles never shift under the pointer when an application is confirmed. */}
+      {appliedHere && !error ? (
+        <p className="picker-foot applied" role="status">
+          <Icon name="check-circle" size={16} />
+          <span>Applied {appliedHere.name}</span>
+          <button
+            type="button"
+            className="text-button"
+            onClick={() => {
+              onUndo();
+              setApplied(null);
+            }}
+          >
+            Undo
+          </button>
         </p>
-        <button type="button" onClick={onClose}>
-          Cancel
-        </button>
-        <button type="button" className="primary" disabled={chosen === inUse} onClick={() => apply(chosen)}>
-          Apply
-        </button>
-      </footer>
+      ) : (
+        !error && <p className="picker-foot">Point at a material to preview it; click to apply.</p>
+      )}
     </section>
   );
 }
