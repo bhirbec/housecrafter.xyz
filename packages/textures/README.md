@@ -1,6 +1,6 @@
 # @housecrafter/textures
 
-Fifty-six house materials from [ambientCG](https://ambientcg.com) (CC0 1.0, see `CREDITS.md`): real 1K texture maps and a picker thumbnail, with their real-world tile size, the surface slots each may go on, and its credit.
+Sixty-seven house materials from [ambientCG](https://ambientcg.com) (CC0 1.0, see `CREDITS.md`): real 1K texture maps and a picker thumbnail, with their real-world tile size, the surface slots each may go on, and its credit.
 
 ```sh
 cd packages/textures && npm install && npm test   # manifest check (Vitest)
@@ -13,6 +13,7 @@ npm run typecheck                                 # tsc --noEmit
 
 - `maps` — `color`, `normal`, `roughness` and, for 31 of them, `ao`; paths relative to this package, `assets/<id>/<map>.jpg`, all 1024 px wide (some 1024×512). `thumb` is the centre square of the colour map at 160 px, under 15 KB (tested): show it in pickers and lists so they never load a 1K map.
 - `tileSizeMeters: { u, v }` — what one repeat of the maps covers, u along the image width. Repeat = surface size ÷ tile size.
+- `tags` — words the material is also asked for by (colour, what it is made of, other names), so `resolveMaterial` in the domain finds "grey slate" or "timber cladding".
 - `credit` — ambientCG URL, author, license and `verified`, the ISO date the asset was last looked up through ambientCG's API (how is in `CREDITS.md`). Show `RECOMMENDED_CREDIT` somewhere in the app.
 
 Serve `assets/` as static files (for Vite, copy it into `public/textures/` or point a static route at it) and resolve paths with `textureUrl('/textures', m.maps.color)`. With Three.js:
@@ -29,7 +30,7 @@ Normals are the OpenGL variant (`NormalGL`), which Three.js expects.
 
 ## Assets
 
-`uv run scripts/fetch_assets.py <id> …` downloads ambientCG's 1K-JPG set in memory, rewrites only the maps above (colour q82, normal q90, roughness/AO greyscale q80) and writes the thumb (q80); `uv run scripts/fetch_assets.py --thumbs` rewrites every thumb from the colour maps on disk, without the network. 27.8 MB for all fifty-six (`du -sh assets` says 27M), under 1.5 MB per material (tested). Tile sizes are ambientCG's published dimensions where it has them; the rest (commented `est.` in the manifest) were sized from brick, plank, slate and board widths in the image.
+`uv run scripts/fetch_assets.py <id> …` downloads ambientCG's 1K-JPG set in memory, rewrites only the maps above (colour q82, normal q90, roughness/AO greyscale q80) and writes the thumb (q80); `uv run scripts/fetch_assets.py --thumbs` rewrites every thumb from the colour maps on disk, without the network. 33 MB for all sixty-seven (`du -sh assets` says 33M), under 1.5 MB per material (tested). Tile sizes are ambientCG's published dimensions where it has them; the rest (commented `est.` in the manifest) were sized from brick, plank, slate and board widths in the image.
 
 ## Changes from the catalogue proposal
 
@@ -92,3 +93,15 @@ The slots of the newer object kinds go to the materials those objects are built 
 - `roomCeiling` also takes polished concrete, the wood veneers and the pine boards.
 
 `src/defaults.ts` names what an unset slot is drawn with; the test checks each default is allowed on its slot.
+
+## Fourth batch
+
+Eleven more, chosen for what houses were missing rather than for count, each looked up through ambientCG's API and its colour map looked at first:
+
+- **Facades:** Planks 028 (red painted board cladding), Planks 021 (pine board cladding), Wood Siding 013 (weathered cedar shingles, also on roofs) and Concrete 034 (fair-faced concrete).
+- **Roof:** Thatched Roof 001 A (thatch).
+- **Floors and wet rooms:** Wood Floor 041 (dark rustic planks), Wood Floor 052 (chevron parquet), Tiles 101 (blue and white patterned), Tiles 108 (black square) and Tiles 133 A (pale aqua mosaic).
+- **Walls:** Paint 005 (midnight blue).
+
+New rooms start with a floor for their use: tiles in a bathroom and a kitchen, concrete in a garage; a flat roof starts with gravel. Left out: Sheet Metal 001–004 (speckled paint, not cladding), Roofing Tiles 007–010 (moss streaks), every other Wood Siding (dark and mossy at house scale) and Painted Plaster 007–018 (peeling).
+
