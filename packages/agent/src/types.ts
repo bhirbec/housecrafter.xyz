@@ -30,5 +30,5 @@ export interface AgentReply {
 
 /** What a tool call returns to the model, serialised as the tool message's content. */
 export type ToolResult =
-  | { ok: true; changes: Change[]; select?: Id[]; data?: unknown }
-  | { ok: false; error: ActionError };
+  | { ok: true; changes: Change[]; select?: Id[]; data?: unknown; note?: string }
+  | { ok: false; error: ActionError; hint?: string };

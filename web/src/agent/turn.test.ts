@@ -43,6 +43,8 @@ describe("agent turn", () => {
         { id: "c2", name: "add_wall", input: { start: { x: 0, z: 0 } } },
       ]),
       assistant("Added one 4 m wall."),
+      // Asked once about the refused call its answer passed over.
+      assistant("Added one 4 m wall. Not done: the second wall, which had no end point."),
     ];
     const fetchImpl = vi.fn(async (_url: RequestInfo | URL, _init?: RequestInit) => replies.shift()!);
 
@@ -58,14 +60,15 @@ describe("agent turn", () => {
     expect(JSON.parse(fetchImpl.mock.calls[1]![1]!.body as string).house).toContain("wall_");
 
     const lines = entries(result.messages);
-    expect(lines.map((l) => l.kind)).toEqual(["user", "action", "refused", "agent"]);
+    expect(lines.map((l) => l.kind)).toEqual(["user", "action", "refused", "agent", "check", "agent"]);
     expect(lines[1]!.text).toMatch(/^Added wall wall_/);
     expect(lines[2]!.text).toMatch(/^add_wall refused: invalid_input /);
     expect(lines[3]!.text).toBe("Added one 4 m wall.");
     // The tab folds the edit and the refusal into one block, and the edit can select the wall it made.
     expect(lines[1]!.ids).toEqual([store.house.walls[0]!.id]);
     const shown = groupLog([...lines, ...shortfall({ unresolved: [], gaps: [], notices: ["Room has no door"] })]);
-    expect(shown.map((item) => item.kind)).toEqual(["user", "activity", "agent", "notice"]);
+    // The loop's check folds into its own block between the two answers.
+    expect(shown.map((item) => item.kind)).toEqual(["user", "activity", "agent", "activity", "agent", "notice"]);
     expect(shown[1]!.kind === "activity" && shown[1]!.entries.map((e) => e.kind)).toEqual(["action", "refused"]);
 
     expect(store.history.undo()).toBe(true);

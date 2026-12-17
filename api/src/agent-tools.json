@@ -2,6 +2,46 @@
   {
     "type": "function",
     "function": {
+      "name": "start_from_plan",
+      "description": "Lay a whole house out on an empty plot in one call: rooms, a front door, a door for every room, windows, kitchen and bathroom fixtures and a roof, all through the same edits as by hand, so everything can be changed afterwards (rooms added or deleted, doors moved, materials applied). Plans: one_bedroom (one bedroom, 8 × 7 m: living room and kitchen at the front, bedroom and bathroom behind); two_bedrooms (two bedrooms, one bathroom, 9.5 × 9.5 m: entry hall between living room and kitchen, bedrooms off a corridor at the back); three_bedrooms (three bedrooms, one bathroom, 12 × 9.5 m: entry hall between living room and kitchen, bedrooms off a corridor at the back); four_bedrooms (four bedrooms, two bathrooms, 15 × 9.7 m: as three_bedrooms, with a fourth bedroom at the front); l_shaped (L-shaped, two bedrooms, one bathroom, 11 × 12 m: living room and kitchen in the front wing, bedrooms and bathroom in the wing behind, off one long hall); two_storeys (two storeys, three bedrooms, two bathrooms, 9 × 7.5 m: living room, kitchen, hall and bathroom downstairs; bedrooms, landing and bathroom upstairs). Refused once the plot has walls or rooms.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "plan": {
+            "type": "string",
+            "enum": [
+              "one_bedroom",
+              "two_bedrooms",
+              "three_bedrooms",
+              "four_bedrooms",
+              "l_shaped",
+              "two_storeys"
+            ]
+          },
+          "roof": {
+            "type": "string",
+            "enum": [
+              "flat",
+              "gable",
+              "hip"
+            ],
+            "description": "Default gable."
+          },
+          "material": {
+            "type": "string",
+            "description": "The roof covering, as set_roof takes it (\"slate\", \"thatch\"); the default otherwise."
+          }
+        },
+        "required": [
+          "plan"
+        ],
+        "additionalProperties": false
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
       "name": "add_level",
       "description": "Add a level (storey). By default it goes on top of the highest level.",
       "parameters": {
@@ -371,13 +411,21 @@
     "type": "function",
     "function": {
       "name": "delete_room",
-      "description": "Delete a room and its fixtures. Its walls stay.",
+      "description": "Delete a room and its fixtures. Its walls stay, as loose walls, unless `walls` is \"remove\": then the walls no other room uses go too, with their doors and windows. Use \"remove\" to take a room off the plan.",
       "parameters": {
         "type": "object",
         "properties": {
           "id": {
             "type": "string",
             "description": "Room id."
+          },
+          "walls": {
+            "type": "string",
+            "enum": [
+              "keep",
+              "remove"
+            ],
+            "description": "Default keep."
           }
         },
         "required": [
@@ -391,13 +439,31 @@
     "type": "function",
     "function": {
       "name": "add_door",
-      "description": "Cut a door into a wall. It must fit inside the wall, 0.2 m clear of its corners and of any wall joining it, and 0.1 m from other openings.",
+      "description": "Cut a door into a wall. Say where with `between`: two room ids for a door from one room to the other, or a room id and \"outdoors\" for an entry door (add `side` to choose the front, back, left or right of the house); the house finds the wall and centres the door. Or give `wallId`, with `offset` to place it: it must fit inside the wall, 0.2 m clear of its corners and of any wall joining it, and 0.1 m from other openings.",
       "parameters": {
         "type": "object",
         "properties": {
+          "between": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "minItems": 2,
+            "description": "Two rooms (id, or name when only one room has it), or a room and \"outdoors\". Use instead of wallId."
+          },
+          "side": {
+            "type": "string",
+            "enum": [
+              "front",
+              "back",
+              "left",
+              "right"
+            ],
+            "description": "Which side of the house the wall is on, when several fit: front is +Z, back -Z, left -X, right +X."
+          },
           "wallId": {
             "type": "string",
-            "description": "Wall the opening is cut into."
+            "description": "Wall the door is cut into. Use instead of between."
           },
           "offset": {
             "type": "number",
@@ -406,13 +472,13 @@
           },
           "width": {
             "type": "number",
-            "description": "m.",
+            "description": "m; default 0.9.",
             "minimum": 0.6,
             "maximum": 1.2
           },
           "height": {
             "type": "number",
-            "description": "m; a door starts at the floor.",
+            "description": "m; a door starts at the floor. Default 2.1.",
             "minimum": 1.8,
             "maximum": 3
           },
@@ -432,9 +498,7 @@
             "description": "`in` opens towards the wall’s left side."
           }
         },
-        "required": [
-          "wallId"
-        ],
+        "required": [],
         "additionalProperties": false
       }
     }
@@ -443,13 +507,27 @@
     "type": "function",
     "function": {
       "name": "add_window",
-      "description": "Cut a window into a wall. It must fit inside the wall and below its top, 0.2 m clear of its corners and of any wall joining it, and 0.1 m from other openings.",
+      "description": "Cut a window into a wall. Say where with `roomId`: the house picks an outdoor wall of that room (on `side` when given: front, back, left or right of the house; else its longest one still without a window) and centres the window. Or give `wallId`, with `offset` to place it: it must fit inside the wall and below its top, 0.2 m clear of its corners and of any wall joining it, and 0.1 m from other openings.",
       "parameters": {
         "type": "object",
         "properties": {
+          "roomId": {
+            "type": "string",
+            "description": "Room the window lights: its id, or its name when only one room has it. Use instead of wallId."
+          },
+          "side": {
+            "type": "string",
+            "enum": [
+              "front",
+              "back",
+              "left",
+              "right"
+            ],
+            "description": "Which side of the house the wall is on, when several fit: front is +Z, back -Z, left -X, right +X."
+          },
           "wallId": {
             "type": "string",
-            "description": "Wall the opening is cut into."
+            "description": "Wall the window is cut into. Use instead of roomId."
           },
           "offset": {
             "type": "number",
@@ -458,25 +536,23 @@
           },
           "width": {
             "type": "number",
-            "description": "m.",
+            "description": "m; default 1.2.",
             "minimum": 0.3,
             "maximum": 4
           },
           "height": {
             "type": "number",
-            "description": "m.",
+            "description": "m; default 1.2.",
             "minimum": 0.3,
             "maximum": 3
           },
           "sill": {
             "type": "number",
-            "description": "Height of the window’s bottom above the floor, m.",
+            "description": "Height of the window’s bottom above the floor, m; default 0.9.",
             "minimum": 0
           }
         },
-        "required": [
-          "wallId"
-        ],
+        "required": [],
         "additionalProperties": false
       }
     }
@@ -485,13 +561,35 @@
     "type": "function",
     "function": {
       "name": "update_opening",
-      "description": "Move or resize a door or window. `sill` is for windows only; `hinge` and `swing` for doors only.",
+      "description": "Resize a door or window, or move the one that exists (a second one is add_door or add_window). To move a door, give `between`, the two rooms it should join, or a room and \"outdoors\" with `side`: \"the kitchen should open onto the living room\" is one call. To move a window, give `wallId`. It is centred where it lands unless `offset` is given. To only resize, give neither. `sill` is for windows only; `hinge` and `swing` for doors only.",
       "parameters": {
         "type": "object",
         "properties": {
           "id": {
             "type": "string",
             "description": "Door or window id."
+          },
+          "between": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "minItems": 2,
+            "description": "Doors: the two rooms (id or name) the door should join, or a room and \"outdoors\"."
+          },
+          "side": {
+            "type": "string",
+            "enum": [
+              "front",
+              "back",
+              "left",
+              "right"
+            ],
+            "description": "Which side of the house the wall is on, when several fit: front is +Z, back -Z, left -X, right +X."
+          },
+          "wallId": {
+            "type": "string",
+            "description": "Another wall to move the opening to."
           },
           "offset": {
             "type": "number",
@@ -512,7 +610,7 @@
           },
           "sill": {
             "type": "number",
-            "description": "Height of the window’s bottom above the floor, m.",
+            "description": "Height of the window’s bottom above the floor, m; default 0.9.",
             "minimum": 0
           },
           "hinge": {
@@ -562,7 +660,7 @@
     "type": "function",
     "function": {
       "name": "set_roof",
-      "description": "Put a roof on the highest level that has walls, replacing the house’s roof. Refused while the house has no walls.",
+      "description": "Put a roof on the highest level that has walls, replacing the house’s roof (its covering is kept unless `material` is given). Refused while the house has no walls.",
       "parameters": {
         "type": "object",
         "properties": {
@@ -586,6 +684,10 @@
             "description": "How far the roof sticks out past the walls, m.",
             "minimum": 0,
             "maximum": 1.5
+          },
+          "material": {
+            "type": "string",
+            "description": "The roof covering: a material id, its name, or the words it is asked for by (\"grey slate\", \"thatch\")."
           }
         },
         "required": [],
@@ -597,7 +699,7 @@
     "type": "function",
     "function": {
       "name": "update_roof",
-      "description": "Change a roof’s shape (flat, gable, hip), pitch or overhang. Switching to flat sets the pitch to 0. The roof stays on the highest level that has walls.",
+      "description": "Change a roof’s shape (flat, gable, hip), pitch, overhang or covering. Switching to flat sets the pitch to 0. The roof stays on the highest level that has walls.",
       "parameters": {
         "type": "object",
         "properties": {
@@ -625,6 +727,10 @@
             "description": "How far the roof sticks out past the walls, m.",
             "minimum": 0,
             "maximum": 1.5
+          },
+          "material": {
+            "type": "string",
+            "description": "The roof covering: a material id, its name, or the words it is asked for by (\"grey slate\", \"thatch\")."
           }
         },
         "required": [
@@ -788,7 +894,7 @@
         "properties": {
           "roomId": {
             "type": "string",
-            "description": "Room id."
+            "description": "Room id, or its name when only one room has it."
           },
           "kind": {
             "type": "string",
@@ -1366,7 +1472,7 @@
     "type": "function",
     "function": {
       "name": "list_materials",
-      "description": "List the material catalogue as {id, name, category, allowedSlots}, optionally only the materials that fit one slot.",
+      "description": "List the material catalogue as {materials: [{id, name, category, allowedSlots}], note?}. Narrow it with `slot` or `group` (only materials that may go there) and `search` (words of a name or category: \"slate\", \"red brick\", \"oak\"), best matches first. When nothing that matches fits the surface, `note` says what does match and where it fits, and what fits the surface instead: one call answers the question.",
       "parameters": {
         "type": "object",
         "properties": {
@@ -1386,7 +1492,25 @@
               "railing",
               "chimney"
             ],
-            "description": "Only materials allowed on this slot."
+            "description": "Only materials allowed on this slot of apply_material."
+          },
+          "group": {
+            "type": "string",
+            "enum": [
+              "facade",
+              "room_walls",
+              "floors",
+              "ceilings",
+              "roof",
+              "door_leaves",
+              "door_frames",
+              "window_frames"
+            ],
+            "description": "Only materials allowed on this group of apply_material_to_group. Use instead of slot."
+          },
+          "search": {
+            "type": "string",
+            "description": "Words to look for in names and categories."
           }
         },
         "required": [],
@@ -1398,7 +1522,7 @@
     "type": "function",
     "function": {
       "name": "apply_material",
-      "description": "Put a material on one surface of an object, or clear it with materialId null. Slots: wallLeft/wallRight (a wall’s two faces), roomFloor/roomCeiling (room), roof, openingFrame (door or window), doorLeaf (door), stair, fixture, column, railing, chimney. Take materialId from list_materials and apply exactly the material that was asked for: one that does not fit the slot is refused with the reason, and a different material is never a substitute for it.",
+      "description": "Put a material on one surface of one object, or clear it with materialId null. Slots: wallLeft/wallRight (a wall’s two faces), roomFloor/roomCeiling (room), roof, openingFrame (door or window), doorLeaf (door), stair, fixture, column, railing, chimney. For many surfaces at once (the whole facade, a room’s walls, every floor) use apply_material_to_group. Apply exactly the material that was asked for: one that does not fit the slot is refused with the reason, and a different material is never a substitute for it.",
       "parameters": {
         "type": "object",
         "properties": {
@@ -1428,12 +1552,50 @@
               "string",
               "null"
             ],
-            "description": "Material id from the catalogue, or null to clear."
+            "description": "Material id from the catalogue, its name (\"Pale blue paint\"), or the words it is asked for by (\"pale blue\"); null to clear."
           }
         },
         "required": [
           "target",
           "slot",
+          "materialId"
+        ],
+        "additionalProperties": false
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "apply_material_to_group",
+      "description": "Put one material on every surface of a kind: facade (every wall face that looks outdoors, and the gables above them), room_walls (wall faces looking into rooms), floors, ceilings, roof, door_leaves, door_frames, window_frames. With roomId only that room’s surfaces (for facade: the outdoor faces of that room’s walls). \"A brick house\" or \"a house in stone\" is facade alone: the rooms keep their plaster. \"Paint the kitchen blue\" is room_walls with the kitchen’s id.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "group": {
+            "type": "string",
+            "enum": [
+              "facade",
+              "room_walls",
+              "floors",
+              "ceilings",
+              "roof",
+              "door_leaves",
+              "door_frames",
+              "window_frames"
+            ]
+          },
+          "materialId": {
+            "type": "string",
+            "description": "Material id from the catalogue, its name (\"Red brick\"), or the words it is asked for by (\"grey slate\")."
+          },
+          "roomId": {
+            "type": "string",
+            "description": "Only this room’s surfaces: its id, or its name when only one room has it."
+          }
+        },
+        "required": [
+          "group",
           "materialId"
         ],
         "additionalProperties": false

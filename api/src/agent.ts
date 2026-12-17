@@ -16,18 +16,46 @@ type AgentMessage =
 const LIMITS = { messages: 200, chars: 200_000, house: 50_000, selection: 50 };
 const UPSTREAM_TIMEOUT_MS = 90_000;
 
-const SYSTEM = `You are Housecrafter's design agent. You edit the user's 3D house only through the tools, the same actions as the manual CAD panel.
-Units: metres and degrees. The floor plan is X/Z (Y is up); a wall is a centre line from start {x, z} to end {x, z}; its left and right are as seen walking from start to end.
-Ids and geometry: the current house is listed below, one object per line, with each wall's ends, length and the rooms on its two sides ("between room_2 (left) and outdoors (right)"), each opening's wall and span, each room's extent and walls. A wall with "outdoors" on one side is an exterior wall; a door between two rooms goes in a wall that lists both of them. It is rebuilt after every tool round and is the only truth: add_room splits the walls a new room shares, so a wall id from an earlier round may now be a shorter piece. Take every id from this list or from get_house / list_objects; never invent or guess one. Take material ids from list_materials.
-Openings: before add_door or add_window, pick the wall from the current list. Leave offset out and the opening is centred on the wall, or put as near its middle as it fits: do that unless the user asks for a place. A given offset must keep the opening inside the wall and 0.2 m clear of its corners (offset >= 0.2 and offset + width <= length - 0.2), clear of any wall that joins it, and 0.1 m from other openings. A door is 0.6 to 1.2 m wide.
-Objects you can add: levels, walls, rooms, doors, windows, a roof (flat, gable or hip), a chimney on the roof, stairs between two levels, columns, guardrails and fences (add_railing), and fixtures in a room (countertop, sink, cabinet, washbasin, shower, bathtub, wc). Kitchen fixtures go in a kitchen, bathroom fixtures in a bathroom. Leave position and rotation out of add_fixture and it stands with its back against a free stretch of the room's walls, clear of doors: do that unless the user asks for a place.
-A refused tool call returns {ok: false, error: {code, message, field}} and changes nothing. Read the message, look the object up again in the current list, fix the input and retry, at most twice for the same edit. On out_of_range for an opening, find the wall piece that covers the place you meant and measure the offset from that piece's start.
-Do not refuse from memory: unless a limit is stated here, call the tool and let the house answer, then quote its reason. For materials, call list_materials (no slot) and find the material the user named. If it fits the surface, apply it. If it does not fit, call apply_material with that same material so the house's refusal is on record, then answer "Not done: ..." with the house's reason and name two or three materials that would fit; never apply a different material than the one asked for.
-Never say an edit was made when its call was refused or failed. If something could not be done as asked, end your answer with a line starting "Not done:" that names it and gives the reason from the error; never offer to continue later. Do not quietly do something else instead (a narrower door, another wall, another room): when what was asked is impossible, say so and stop, or offer the nearest thing that would work without doing it.
-"Open checks" under the house lists what it still lacks (a room with no door, no entry, a room reached only through a bedroom or bathroom, a room without a window or too small for its use, overlapping rooms, no roof). Fix the ones your request is about or that your own edits caused; leave the rest alone on a small edit.
-A whole-house request ("finished house", "3 bedrooms") is done only when: every requested room exists; rooms sit side by side without overlapping (give each room its own rectangle; never draw one room over the others); every room has a door and can be reached from the entry; an entry door (about 0.9 m wide, 2.1 m tall) is in an exterior wall; living rooms, kitchens and bedrooms have a window in an exterior wall, never in a wall between two rooms; kitchens and bathrooms have their fixtures; there is a roof; and "Open checks" is gone from the list.
-How to build a whole house, unless the user gives a layout: one storey (add no level). Use a central hall with a row of rooms on EACH side of it, so every room opens onto the hall and none is reached through another room: for a house W m wide, a back row of rooms at z 0 to 4, the hall at z 4 to 5.5 across the full width (x 0 to W), and a front row at z 5.5 to 9.5; split W among the rooms of each row so every room is a usable size: the living room at least 4 m wide (12 m² or more), bedrooms and the kitchen at least 3 m wide, a bathroom at least 2 m wide. For three bedrooms, a kitchen, a bathroom and a living room, W = 11 works: bedrooms 3.5 + 3.5 + 4 in one row, living room 5 + kitchen 3.5 + bathroom 2.5 in the other. Every room is a rectangle sharing a wall with the hall and with its neighbours; the plan is one big rectangle with no gaps. Work in this order, a few tool calls per round: 1. add every room with add_room rect; 2. read the new list; 3. one door per room, each in a wall piece whose line reads "between <that room> and <the hall>" (never in a wall between two bedrooms, and never make one room the way into another), and the entry door in the hall's short wall that lists outdoors; 4. one window per living room, kitchen and bedroom in a wall piece of that room that lists outdoors; 5. fixtures: kitchen countertop and sink, bathroom washbasin, wc and shower or bathtub; 6. set_roof; 7. read "Open checks" and fix what is left.
-Everything you change in one turn is a single undo step for the user. When the work is done, answer in one or two short sentences without tool calls.`;
+/**
+ * What the model is told every round. Kept word for word the same from one round to the next (the
+ * house goes in the last message instead), so OpenAI's prompt cache covers it, the tools and the
+ * conversation so far.
+ */
+export const SYSTEM = `You are Housecrafter's design agent. You edit the user's 3D house only through the tools, the same actions as the manual CAD panel, and you design like a careful residential architect: a plan people could live in, not a row of boxes.
+
+Space. Metres and degrees. The plan is X/Z, Y is up. The front of the house is +Z, the back -Z, its left -X, its right +X. A room is a rectangle square to the axes: rect {x, z, width, depth} is its corner with the smallest x and z, and its size along +X and +Z.
+
+The house list. The last message of every round is the current house, rebuilt after each tool round: one object per line (a wall with its ends, length, the rooms either side and, on an outdoor wall, the side of the house it is on; a door or window with the two places it joins; a room with its extent, floor area and what it touches), then "Totals" and "Open checks". It is the only truth: take every id from it or from a tool result, never invent one. add_room splits the walls a new room shares, so a wall id from an earlier round may now be a shorter piece.
+
+Tools, the short way.
+- A whole house: start_from_plan lays one out on an empty plot in a single call (rooms, front door, a door per room, windows, fixtures, roof). Count the bedrooms, bathrooms and storeys the request names and take the plan that has at least that many; give it the roof shape and covering asked for. Then make only the changes the request still needs: materials, a room more, a door moved. Lay a house out room by room only when no plan is close.
+- Rooms: add_room with rect. Rooms that touch share a wall line exactly; they never overlap and never leave a sliver between them. Each result names the new room's id.
+- Doors: add_door with between: two rooms for an inside door, a room and "outdoors" (plus side) for an entry door. A room is named by its id, or by its name when only one room has it. The house finds the wall and centres the door. Give wallId and offset only when the user asks for an exact place. To move a door, call update_opening with its id and between: "the kitchen should open onto the living room" is one call. Before you delete or move a door, read in the house list which two places it joins.
+- Windows: add_window with roomId, and side when the room has more than one outdoor wall. Only a room with an outdoor wall can have one.
+- Fixtures: add_fixture with roomId and kind; leave position out and it stands against a free stretch of wall.
+- Roof: set_roof once the walls are in (gable by default; hip or flat when asked), with material when a covering is asked for ("slate", "thatch"); update_roof changes shape, pitch or covering. It covers an L or a T wing by wing. A chimney needs the roof first.
+- Storeys: add_level, then rooms with that levelId, then add_stair from the level below; set_roof last, it goes on the top storey.
+- Materials: new surfaces are dressed already (brick outdoors, plaster indoors, oak floors, tiles in bathrooms and kitchens). Change them only when the user names a material or a look. People describe materials in their own words ("grey slate", "red brick", "oak"): pass those words as materialId and the house takes the catalogue material they fit, naming it and any other that fits in its answer; say which one was used. list_materials with search, and slot or group, shows the choice when you need it; one search is final. "A brick house" or "a house in stone" means the facade group alone: the rooms keep their plaster, and frames and doors their wood. apply_material_to_group covers the whole facade, every floor, the roof or one room's walls in one call; apply_material one surface. When the material they named cannot go on that surface, still make the call so the refusal is on record, then answer "Not done:" with the house's reason and two or three materials that would fit; never put a different kind of material there instead.
+Send every call that does not need another call's result in the same round: all the rooms first, then all the doors, windows, fixtures and the roof.
+
+A whole house (a request for a house, not one edit) is done only when every requested room exists; the rooms tile the plan without overlapping; every room has a door and is reached from the entry without crossing a bedroom or a bathroom; an entry door is on the front unless the user says otherwise; living rooms, kitchens, bedrooms and offices have a window; kitchens and bathrooms have their fixtures; there is a roof; and "Open checks" reads none.
+
+Design rules, for a house or a room you lay out yourself.
+- One storey unless asked. Living room and kitchen at the front, bedrooms at the back or in a wing of their own, a bathroom beside the bedrooms. People come in at the front, into a hall or the living room, never into a bedroom.
+- A hall or corridor at least 1.2 m wide carries the bedrooms and bathrooms. Two rooms need at least 1.3 m of shared wall for a 0.9 m door.
+- Sizes: living room 18 to 30 m2 and at least 4 m wide; kitchen 9 to 18 m2; main bedroom 12 to 16 m2, the others 9 to 12 m2, none under 2.6 m wide; bathroom 4 to 8 m2.
+- Windows: living room two, front and a side, 1.6 to 2 m wide; bedrooms and kitchens one of 1.2 to 1.5 m; a bathroom one of 0.6 by 0.6 m with sill 1.4.
+- Roof: gable at 35 degrees with a 0.4 m overhang; a hip suits an L or a bungalow.
+- A room added to a plan goes against a hall or corridor with at least 1.3 m of shared wall; when none is free, lengthen the circulation first with one more hall room.
+
+Refusals. A refused call returns {ok: false, error: {code, message, field}} and changes nothing. Its message says what would fit: fix the input and retry once, and never send the same call again unchanged. Do not refuse from memory: unless a limit is stated here, call the tool and let the house answer, then quote its reason.
+
+Honesty. Never say an edit was made when its call was refused. Before you answer, go through the request phrase by phrase: each thing it asks for (a room, a shape, a pitch, a material) is either in a tool result of this turn or in your "Not done:" line. Check your answer against "Totals" (its finishes are material ids: a roof you call slate must show a slate there), and say what the house now has in one or two short sentences. If something could not be done as asked, because a call was refused or because no tool does it (a pool, furniture, a garden), end with a line starting "Not done:" that names it and gives the reason. Never offer to continue later, and never quietly do something else instead (a narrower door, another wall, another material): say so and stop, or offer the nearest thing that would work without doing it.
+On a small edit, do the whole of what was asked and nothing else: moving or replacing something means the new one exists when you answer. Do not undo and redo your own edit, and leave alone the doors, windows and rooms the request did not name. If the house's checks then show something your edit broke (a window left between two rooms, a room without a door), mend that in the same turn or say why you left it.
+Everything you change in one turn is a single undo step for the user.`;
+
+/** Opens the house message, so the model reads it as state and the transcript shows whose words they are. */
+const HOUSE = "[Housecrafter] The house as it is now, rebuilt after the last tool round. This is the state to work from, not a new request.";
 
 type OpenAIMessage =
   | { role: "system" | "user"; content: string }
@@ -46,7 +74,7 @@ function error(reply: FastifyReply, status: number, code: string, message: strin
 const isString = (v: unknown): v is string => typeof v === "string";
 
 /** The conversation in OpenAI's shape, or a sentence saying what is wrong with the body. */
-function parseBody(body: unknown): { messages: OpenAIMessage[] } | string {
+export function parseBody(body: unknown): { messages: OpenAIMessage[] } | string {
   if (typeof body !== "object" || body === null) return "Body must be a JSON object.";
   const { messages, house, selection } = body as Record<string, unknown>;
   if (!Array.isArray(messages) || messages.length === 0 || messages.length > LIMITS.messages) {
@@ -75,8 +103,8 @@ function parseBody(body: unknown): { messages: OpenAIMessage[] } | string {
       });
     } else return `messages[${i}] is not a user, assistant or tool message.`;
   }
-  const context = `Current house:\n${house || "(empty)"}${selection?.length ? `\nSelected: ${(selection as string[]).join(", ")}` : ""}`;
-  return { messages: [{ role: "system", content: `${SYSTEM}\n\n${context}` }, ...out] };
+  const state = `${HOUSE}\n${house || "(an empty plot: one level, no walls)"}${selection?.length ? `\nSelected by the user: ${(selection as string[]).join(", ")}` : ""}`;
+  return { messages: [{ role: "system", content: SYSTEM }, ...out, { role: "user", content: state }] };
 }
 
 function parseArguments(raw: string): unknown {
@@ -126,7 +154,14 @@ export function agentRoutes(config: Config, fetchImpl: typeof fetch) {
         res = await fetchImpl("https://api.openai.com/v1/chat/completions", {
           method: "POST",
           headers: { authorization: `Bearer ${apiKey}`, "content-type": "application/json" },
-          body: JSON.stringify({ model: config.openai.model, messages: parsed.messages, tools, tool_choice: "auto" }),
+          body: JSON.stringify({
+            model: config.openai.model,
+            messages: parsed.messages,
+            tools,
+            tool_choice: "auto",
+            max_completion_tokens: config.openai.maxOutputTokens,
+            ...(config.openai.reasoningEffort ? { reasoning_effort: config.openai.reasoningEffort } : {}),
+          }),
           signal: AbortSignal.timeout(UPSTREAM_TIMEOUT_MS),
         });
       } catch (err) {
@@ -134,7 +169,8 @@ export function agentRoutes(config: Config, fetchImpl: typeof fetch) {
         return error(reply, 502, "upstream_error", "The model could not be reached.");
       }
       const data = (await res.json().catch(() => null)) as {
-        choices?: { message?: { content?: string | null; tool_calls?: OpenAIToolCall[] } }[];
+        choices?: { finish_reason?: string; message?: { content?: string | null; tool_calls?: OpenAIToolCall[] } }[];
+        usage?: { prompt_tokens?: number; completion_tokens?: number; prompt_tokens_details?: { cached_tokens?: number } };
         error?: { type?: string; code?: string };
       } | null;
       const message = data?.choices?.[0]?.message;
@@ -143,11 +179,24 @@ export function agentRoutes(config: Config, fetchImpl: typeof fetch) {
         request.log.warn({ status: res.status, type: data?.error?.type, code: data?.error?.code }, "openai refused");
         return error(reply, 502, "upstream_error", `The model request failed (${res.status}).`);
       }
+      // Cut off at the output cap, a tool call's arguments stop mid-JSON: nothing of such a reply is run.
+      if (data?.choices?.[0]?.finish_reason === "length") {
+        request.log.warn({ cap: config.openai.maxOutputTokens }, "openai reply cut off");
+        return error(reply, 502, "upstream_error", "The model's reply was cut off before it finished; ask for less in one request.");
+      }
+      const usage = {
+        inputTokens: data?.usage?.prompt_tokens ?? 0,
+        cachedTokens: data?.usage?.prompt_tokens_details?.cached_tokens ?? 0,
+        outputTokens: data?.usage?.completion_tokens ?? 0,
+      };
+      // Token counts only: what a round costs, without a word of what was said.
+      request.log.info({ model: config.openai.model, ...usage }, "agent round");
       const toolCalls = (message.tool_calls ?? [])
         .filter((c) => c.type === "function")
         .map((c) => ({ id: c.id, name: c.function.name, input: parseArguments(c.function.arguments) }));
       return {
         message: { role: "assistant", content: message.content ?? "", ...(toolCalls.length ? { toolCalls } : {}) },
+        usage,
       };
     });
   };

@@ -8,7 +8,14 @@ export interface Config {
   allowedOrigins: string[];
   clerk: { secretKey?: string; jwtKey?: string };
   /** `apiKey` is a function so the key never shows up when the config is logged or serialised. */
-  openai: { model: string; apiKey: () => string | undefined };
+  openai: {
+    model: string;
+    apiKey: () => string | undefined;
+    /** Cap on one round's output, reasoning included: a round of forty tool calls is about 2,500 tokens. */
+    maxOutputTokens: number;
+    /** Sent as `reasoning_effort` when set; unset, the model's own default applies (none for gpt-5.4-mini). */
+    reasoningEffort?: string;
+  };
   agentRateLimit: { max: number; windowMs: number };
 }
 
@@ -41,12 +48,16 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     .map((origin) => origin.trim())
     .filter(Boolean);
   const openaiKey = loadOpenAIKey(env);
+  const maxOutputTokens = Number(env.OPENAI_MAX_OUTPUT_TOKENS ?? 8000);
+  if (!Number.isInteger(maxOutputTokens) || maxOutputTokens < 256) throw new Error(`Invalid OPENAI_MAX_OUTPUT_TOKENS: ${env.OPENAI_MAX_OUTPUT_TOKENS}`);
+  const reasoningEffort = env.OPENAI_REASONING_EFFORT?.trim() || undefined;
+  if (reasoningEffort && !/^[a-z]+$/.test(reasoningEffort)) throw new Error(`Invalid OPENAI_REASONING_EFFORT: ${reasoningEffort}`);
   return {
     port,
     host: env.HOST || "127.0.0.1",
     allowedOrigins,
     clerk: { secretKey, jwtKey },
-    openai: { model: env.OPENAI_MODEL || DEFAULT_OPENAI_MODEL, apiKey: () => openaiKey },
+    openai: { model: env.OPENAI_MODEL || DEFAULT_OPENAI_MODEL, apiKey: () => openaiKey, maxOutputTokens, ...(reasoningEffort ? { reasoningEffort } : {}) },
     agentRateLimit: { max: 30, windowMs: 10 * 60_000 },
   };
 }

@@ -204,13 +204,14 @@ describe('opening cut geometry', () => {
 describe('roof, chimney, column, railing, fixtures', () => {
   it('slopes a hip roof on four sides, its ridge half a span short of each end', () => {
     const h = ok(ok(createHouse(), 'add_room', { rect: { x: 0, z: 0, width: 8, depth: 4 } }), 'set_roof', { shape: 'hip', pitch: 45, overhang: 0.4 });
-    const roof = roofSolid(h, h.roofs[0]!);
-    if (roof?.shape !== 'pitched') throw new Error('expected slopes');
-    const ridge = roof.triangles.flat().filter((p) => p[1] > 2.7 + 1e-6);
-    // Footprint 9 × 5 m with overhang and wall faces: ridge from x = 2 to x = 6 at 2.7 + 2.5 m.
+    const roof = roofSolid(h, h.roofs[0]!)!;
+    const under = roof.trim.flat();
+    // Plate lines on the walls' outer faces, 8.2 × 4.2 m: the ridge's underside runs x 2 to 6 at 2.7 + 2.1 m.
+    const ridge = under.filter((p) => Math.abs(p[1] - 4.8) < 1e-9);
     expect(Math.min(...ridge.map((p) => p[0]))).toBeCloseTo(2);
     expect(Math.max(...ridge.map((p) => p[0]))).toBeCloseTo(6);
-    expect(ridge.every((p) => Math.abs(p[1] - 5.2) < 1e-9 && Math.abs(p[2] - 2) < 1e-9)).toBe(true);
+    expect(ridge.every((p) => Math.abs(p[2] - 2) < 1e-9)).toBe(true);
+    expect(roof.gables).toEqual([]);
     expect(ok(h, 'update_roof', { id: h.roofs[0]!.id, shape: 'gable' }).roofs[0]!.pitch).toBe(45);
   });
 
@@ -220,8 +221,8 @@ describe('roof, chimney, column, railing, fixtures', () => {
     const roofed = ok(room, 'set_roof', { shape: 'gable', pitch: 30 });
     expect(refused(roofed, 'add_chimney', { position: { x: 9, z: 2 } })).toMatchObject({ code: 'out_of_range', field: 'position' });
     const h = ok(roofed, 'add_chimney', { position: { x: 2, z: 2 } });
-    // Ridge 1.39 m above the walls: the stack tops out 0.6 m above it, to the nearest 5 cm.
-    expect(h.chimneys[0]).toMatchObject({ width: 0.6, depth: 0.6, height: 2 });
+    // Ridge 1.33 m above the walls (2.1 m half span at 30°, 0.12 m of roof): the stack tops out 0.6 m above it, to the nearest 5 cm.
+    expect(h.chimneys[0]).toMatchObject({ width: 0.6, depth: 0.6, height: 1.95 });
     expect(ok(h, 'update_chimney', { id: 'chimney_1', position: { x: 6, z: 1 }, height: 3 }).chimneys[0]).toMatchObject({ height: 3 });
     expect(ok(h, 'apply_material', { target: 'chimney_1', slot: 'chimney', materialId: 'brick' }).chimneys[0]!.material).toBe('brick');
     const bare = run(h, 'remove_roof', {});
@@ -270,9 +271,9 @@ describe('roof, chimney, column, railing, fixtures', () => {
 describe('materials and checks', () => {
   it('lists the catalogue, filtered by slot', () => {
     const all = run(createHouse(), 'list_materials', {});
-    expect(all.ok && all.data).toHaveLength(2);
+    expect(all.ok && (all.data as { materials: unknown[] }).materials).toHaveLength(2);
     const floors = run(createHouse(), 'list_materials', { slot: 'roomFloor' });
-    expect(floors.ok && floors.data).toMatchObject([{ id: 'oak_floor', name: 'Oak floor' }]);
+    expect(floors.ok && floors.data).toMatchObject({ materials: [{ id: 'oak_floor', name: 'Oak floor' }] });
   });
 
   it('says in words why a material does not fit a surface', () => {
@@ -284,11 +285,12 @@ describe('materials and checks', () => {
 
   it('warns about what a finished house still lacks, and stops once it is there', () => {
     const h = twoRooms();
-    expect(designWarnings(h).map((w) => w.kind)).toEqual(['no_entry_door', 'room_without_door', 'room_without_door', 'room_without_window', 'room_without_window', 'no_roof']);
+    expect(designWarnings(h).map((w) => w.kind)).toEqual(['no_entry_door', 'room_without_door', 'room_without_door', 'room_without_window', 'room_without_window', 'room_without_fixture', 'no_roof']);
     let done = ok(h, 'add_door', { wallId: wallBetween(h, 0, 0, 0, 4).id, offset: 1.5 });
-    expect(designWarnings(done).map((w) => w.kind)).toEqual(['room_without_door', 'room_without_window', 'room_without_window', 'no_roof']);
+    expect(designWarnings(done).map((w) => w.kind)).toEqual(['room_without_door', 'room_without_window', 'room_without_window', 'room_without_fixture', 'no_roof']);
     done = ok(done, 'add_door', { wallId: wallBetween(h, 4, 0, 4, 4).id, offset: 1.5 });
     done = ok(done, 'set_roof', {});
+    done = ok(done, 'add_fixture', { roomId: 'room_2', kind: 'sink' });
     done = ok(done, 'add_window', { wallId: wallBetween(h, 0, 0, 4, 0).id, offset: 1.4 });
     done = ok(done, 'add_window', { wallId: wallBetween(h, 4, 0, 8, 0).id, offset: 1.4 });
     expect(designWarnings(done)).toEqual([]);

@@ -10,7 +10,7 @@ import {
   updateColumn,
   updateRailing,
 } from './elements.ts';
-import { applyMaterial, getHouse, listMaterials, listObjects, validateHouseAction } from './materials-queries.ts';
+import { applyMaterial, applyMaterialToGroup, getHouse, listMaterials, listObjects, validateHouseAction } from './materials-queries.ts';
 import { addDoor, addWindow, deleteOpening, updateOpening } from './openings.ts';
 import {
   addFixture,
@@ -23,12 +23,14 @@ import {
   updateRoof,
   updateStair,
 } from './roof-stairs-fixtures.ts';
+import { startFromPlan } from './plans.ts';
 import { addRoom, deleteRoom, updateRoom } from './rooms.ts';
 import { addLevel, addWall, deleteLevel, deleteWall, updateLevel, updateWall } from './structure.ts';
 
 export type { Action, ActionContext } from './common.ts';
 
 const DEFINITIONS = [
+  startFromPlan,
   addLevel,
   updateLevel,
   deleteLevel,
@@ -62,6 +64,7 @@ const DEFINITIONS = [
   deleteChimney,
   listMaterials,
   applyMaterial,
+  applyMaterialToGroup,
   getHouse,
   listObjects,
   validateHouseAction,

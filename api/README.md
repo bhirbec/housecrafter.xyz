@@ -27,6 +27,8 @@ Checks: `npm run typecheck`, `npm run build`, `npm test`.
 | `OPENAI_API_KEY_FILE` | Absolute path of a git-ignored file holding the OpenAI key alone on one line; read at startup. Locally `/Users/<you>/…/housecrafter.xyz/.open-ai.key`. |
 | `OPENAI_API_KEY` | The OpenAI key itself, used when `OPENAI_API_KEY_FILE` is not set. Without either, `/api/agent` answers 503. |
 | `OPENAI_MODEL` | Default `gpt-5.4-mini`. |
+| `OPENAI_REASONING_EFFORT` | Sent as `reasoning_effort` when set; unset, the model's own default (`none` for gpt-5.4-mini). Chat Completions refuses tools with any effort but `none` on gpt-5.6-luna. |
+| `OPENAI_MAX_OUTPUT_TOKENS` | Cap on one round's output, reasoning included. Default 8000. |
 | `PORT` | Default `8787`. |
 | `HOST` | Default `127.0.0.1` (behind Nginx). |
 
@@ -37,6 +39,6 @@ The server refuses to start with neither Clerk key set. There is no demo user or
 - `GET /healthz` → `{"ok": true}`, open.
 - `GET /api/me` → `{"userId": "<clerk user id>"}`.
 - `GET /api/agent/status` → `{"available": true|false}`: whether a model key is configured, so the Agent tab can say so before a request.
-- `POST /api/agent` → one model round. Body `{"messages": [...], "house": "<summary>", "selection": ["id", ...]}` in the wire format of [`packages/agent`](../packages/agent/README.md); answer `{"message": {"role": "assistant", "content", "toolCalls"?}}`. The server adds the system prompt and the 36 domain actions as tools (`src/agent-tools.json`, kept in step by `packages/agent`'s `npm run export-tools`), and calls OpenAI Chat Completions. 30 requests per account per 10 minutes (429 with `Retry-After`), 400 on a malformed body, 502 when OpenAI fails; the key never leaves the server, and OpenAI's error text is not logged because it can quote the key.
+- `POST /api/agent` → one model round. Body `{"messages": [...], "house": "<summary>", "selection": ["id", ...]}` in the wire format of [`packages/agent`](../packages/agent/README.md); answer `{"message": {"role": "assistant", "content", "toolCalls"?}, "usage": {inputTokens, cachedTokens, outputTokens}}`. The server adds the system prompt and the 38 domain actions as tools (`src/agent-tools.json`, kept in step by `packages/agent`'s `npm run export-tools`), puts the house summary in a last user message so the system prompt, tools and conversation stay one cacheable prefix, and calls OpenAI Chat Completions. Each round's token counts are logged (`agent round`), never its text. A reply cut off at the output cap is answered 502 rather than run. 30 requests per account per 10 minutes (429 with `Retry-After`), 400 on a malformed body, 502 when OpenAI fails; the key never leaves the server, and OpenAI's error text is not logged because it can quote the key.
 
 Every `/api/*` route needs `Authorization: Bearer <Clerk session token>` (from `getToken()` in the web app), verified with `@clerk/backend`'s `verifyToken`. A missing or invalid token gets `401 {"error": {"code": "unauthorized", "message": "..."}}`.

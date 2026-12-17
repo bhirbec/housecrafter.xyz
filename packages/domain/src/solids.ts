@@ -1,7 +1,7 @@
 // The solids each object is built from, in the object's own frame. The design view, the walk and
 // its colliders all build from these, so an object has one shape everywhere. No Three.js here.
 import { wallLength } from './geometry.ts';
-import type { Chimney, Column, Door, Fixture, House, Opening, Railing, Roof, Room } from './types.ts';
+import type { Chimney, Column, Door, Fixture, House, Opening, Railing, Room } from './types.ts';
 
 /** `body`, `frame` and `leaf` take the object's material for that surface; the others are fixed finishes. */
 export type Finish = 'body' | 'frame' | 'leaf' | 'glass' | 'metal' | 'dark' | 'white';
@@ -184,78 +184,6 @@ function doorLeaf(o: Door): LeafSolid {
     // `in` opens towards the wall's left side (-z); from the far hinge that is the opposite turn.
     openSign: (o.swing === 'in') === near ? 1 : -1,
   };
-}
-
-export interface RoofFootprint {
-  x0: number;
-  x1: number;
-  z0: number;
-  z1: number;
-  /** Height of the eaves: the top of the walls under the roof. */
-  base: number;
-}
-
-/** The box a roof covers: the outer faces of the walls under it, plus the overhang. */
-export function roofFootprint(house: House, levelId: string, overhang: number): RoofFootprint | null {
-  const level = house.levels.find((l) => l.id === levelId);
-  const own = house.walls.filter((w) => w.levelId === levelId);
-  const walls = own.length ? own : house.walls;
-  if (!level || walls.length === 0) return null;
-  const pad = Math.max(...walls.map((w) => w.thickness)) / 2 + overhang;
-  const xs = walls.flatMap((w) => [w.start.x, w.end.x]);
-  const zs = walls.flatMap((w) => [w.start.z, w.end.z]);
-  return {
-    x0: Math.min(...xs) - pad,
-    x1: Math.max(...xs) + pad,
-    z0: Math.min(...zs) - pad,
-    z1: Math.max(...zs) + pad,
-    base: level.elevation + (own.length ? Math.max(...own.map((w) => w.height)) : level.height),
-  };
-}
-
-type P3 = [number, number, number];
-
-export type RoofSolid =
-  | { shape: 'flat'; center: P3; size: P3 }
-  /** World-space triangles; drawn double-sided, so their winding carries no meaning. */
-  | { shape: 'pitched'; triangles: [P3, P3, P3][] };
-
-const DEG = Math.PI / 180;
-
-/** The roof as the views draw it: a slab, or the slopes of a gable or hip over the footprint, ridge along its longer side. */
-export function roofSolid(house: House, roof: Roof): RoofSolid | null {
-  const fp = roofFootprint(house, roof.levelId, roof.overhang);
-  if (!fp) return null;
-  const { x0, x1, z0, z1, base } = fp;
-  if (roof.shape === 'flat') return { shape: 'flat', center: [(x0 + x1) / 2, base + 0.075, (z0 + z1) / 2], size: [x1 - x0, 0.15, z1 - z0] };
-  // a runs along the ridge, b across it.
-  const alongX = x1 - x0 >= z1 - z0;
-  const [a0, a1, b0, b1] = alongX ? [x0, x1, z0, z1] : [z0, z1, x0, x1];
-  const bc = (b0 + b1) / 2;
-  const half = (b1 - b0) / 2;
-  const top = base + half * Math.tan(roof.pitch * DEG);
-  const v = (a: number, y: number, b: number): P3 => (alongX ? [a, y, b] : [b, y, a]);
-  // A hip roof's ends slope at the same pitch, so its ridge stops half a span short of each end.
-  const inset = roof.shape === 'hip' ? Math.min(half, (a1 - a0) / 2) : 0;
-  const [r0, r1] = [a0 + inset, a1 - inset];
-  return {
-    shape: 'pitched',
-    triangles: [
-      [v(a0, base, b0), v(a1, base, b0), v(r1, top, bc)],
-      [v(a0, base, b0), v(r1, top, bc), v(r0, top, bc)],
-      [v(a0, base, b1), v(r1, top, bc), v(a1, base, b1)],
-      [v(a0, base, b1), v(r0, top, bc), v(r1, top, bc)],
-      [v(a0, base, b0), v(r0, top, bc), v(a0, base, b1)],
-      [v(a1, base, b0), v(a1, base, b1), v(r1, top, bc)],
-    ],
-  };
-}
-
-/** How high the ridge stands above the eaves. */
-export function roofRise(house: House, roof: Roof): number {
-  const fp = roofFootprint(house, roof.levelId, roof.overhang);
-  if (!fp || roof.shape === 'flat') return 0.15;
-  return (Math.min(fp.x1 - fp.x0, fp.z1 - fp.z0) / 2) * Math.tan(roof.pitch * DEG);
 }
 
 /** Where a room's ceiling hangs above its floor: the top of its lowest wall. */

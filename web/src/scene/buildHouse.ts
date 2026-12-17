@@ -10,12 +10,14 @@ import {
   roofFootprint,
   roofSolid,
   roomPolygon,
+  storeyBands,
   type Finish,
   type House,
   type Opening,
   type Part,
   type Point2,
   type SurfaceSlot,
+  type Triangle,
   type Wall,
 } from "@housecrafter/domain";
 import type { MaterialCatalogue } from "../house/materials";
@@ -108,18 +110,44 @@ export function buildHouse(house: House, catalogue: MaterialCatalogue, options: 
   }
 
   const roof = house.roofs[0];
+  const meshOf = (triangles: Triangle[], material: THREE.Material) => {
+    const geometry = new THREE.BufferGeometry();
+    geometry.setAttribute("position", new THREE.Float32BufferAttribute(triangles.flat(2), 3));
+    geometry.computeVertexNormals();
+    return new THREE.Mesh(metreUVs(geometry), material);
+  };
   for (const r of options.plan ? [] : house.roofs) {
     const s = roofSolid(house, r);
     if (!s) continue;
-    const material = mat("roof", r.material, undefined, { side: THREE.DoubleSide, ...(options.ghostRoof ? { transparent: true, opacity: 0.18, depthWrite: false } : {}) });
-    let geometry: THREE.BufferGeometry;
-    if (s.shape === "flat") geometry = new THREE.BoxGeometry(...s.size).translate(...s.center);
-    else {
-      geometry = new THREE.BufferGeometry();
-      geometry.setAttribute("position", new THREE.Float32BufferAttribute(s.triangles.flat(2), 3));
-      geometry.computeVertexNormals();
+    const ghost = options.ghostRoof ? { transparent: true, opacity: 0.18, depthWrite: false } : {};
+    group.add(tag(meshOf(s.covering, mat("roof", r.material, undefined, { side: THREE.DoubleSide, ...ghost })), r.id, "roof"));
+    group.add(tag(meshOf(s.trim, new THREE.MeshStandardMaterial({ ...FINISHES.white, side: THREE.DoubleSide, ...ghost })), r.id));
+    // A gable is the wall under it carried up: it takes that wall face's material and selects it.
+    for (const g of s.gables) {
+      const wall = house.walls.find((w) => w.id === g.wallId);
+      const slot = g.side === "left" ? "wallLeft" : "wallRight";
+      const material = mat(slot, wall?.materials[g.side ?? "right"], undefined, { side: THREE.DoubleSide });
+      if (!wall) {
+        group.add(tag(meshOf(g.triangles, material), r.id));
+        continue;
+      }
+      // Drawn in the wall's own frame, as the wall is, so its brick courses carry on up the gable.
+      const frame = new THREE.Group();
+      frame.position.set(wall.start.x, elevation(wall.levelId), wall.start.z);
+      frame.rotation.y = Math.atan2(-(wall.end.z - wall.start.z), wall.end.x - wall.start.x);
+      frame.updateMatrix();
+      const inverse = frame.matrix.clone().invert();
+      const local = g.triangles.map((t) => t.map((p) => new THREE.Vector3(...p).applyMatrix4(inverse).toArray()) as Triangle);
+      frame.add(tag(meshOf(local, material), wall.id, slot));
+      group.add(frame);
     }
-    group.add(tag(new THREE.Mesh(metreUVs(geometry), material), r.id, "roof"));
+  }
+  if (!options.plan) {
+    for (const band of storeyBands(house)) {
+      const mesh = new THREE.Mesh(new THREE.BoxGeometry(...band.size), finish("white"));
+      mesh.position.set(...band.center);
+      group.add(tag(mesh, band.levelId));
+    }
   }
   const eaves = roof && !options.plan ? roofFootprint(house, roof.levelId, roof.overhang) : null;
   if (eaves) {

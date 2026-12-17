@@ -24,7 +24,7 @@ export interface MaterialCatalogue {
   materials: readonly MaterialEntry[];
   registry: MaterialRegistry;
   look(id: string): MaterialLook | undefined;
-  /** The material an unset `slot` is drawn with; `kind` is the fixture's or railing's kind. */
+  /** The material an unset `slot` is drawn with; `kind` is the fixture's or railing's kind, a room's usage or a roof's shape. */
   fallback(slot: SurfaceSlot, kind?: string): string;
 }
 
@@ -41,11 +41,12 @@ export function createCatalogue(textures: readonly TextureMaterial[]): MaterialC
       },
     ]),
   );
-  const materials = textures.map(({ id, name, category, allowedSlots, tileSizeMeters, maps }) => ({
+  const materials = textures.map(({ id, name, category, allowedSlots, tags, tileSizeMeters, maps }) => ({
     id,
     name,
     category,
     allowedSlots,
+    tags,
     tileSizeMeters,
     thumb: url(maps.thumb),
   }));

@@ -199,19 +199,31 @@ export const updateRoom = defineAction<{ id: string; name?: string; usage?: Room
   },
 });
 
-export const deleteRoom = defineAction<{ id: string }>({
+export const deleteRoom = defineAction<{ id: string; walls?: 'keep' | 'remove' }>({
   name: 'delete_room',
-  description: 'Delete a room and its fixtures. Its walls stay.',
-  input_schema: S.object({ id: S.id('Room id.') }, ['id']),
-  apply(state, { id }) {
+  description:
+    'Delete a room and its fixtures. Its walls stay, as loose walls, unless `walls` is "remove": then the walls no other room uses go too, with their doors and windows. Use "remove" to take a room off the plan.',
+  input_schema: S.object({ id: S.id('Room id.'), walls: { type: 'string', enum: ['keep', 'remove'], description: 'Default keep.' } }, ['id']),
+  apply(state, { id, walls }) {
     const room = findById(state.rooms, id, 'room');
     if (isFailure(room)) return room;
     const fixtures = state.fixtures.filter((f) => f.roomId === id).map((f) => f.id);
     const changes: Change[] = [{ text: `Deleted room ${room.name}`, ids: [id] }];
     if (fixtures.length) changes.push({ text: `Deleted fixtures ${fixtures.join(', ')}`, ids: fixtures });
+    const rooms = state.rooms.filter((r) => r.id !== id);
+    const gone = new Set(walls === 'remove' ? room.wallIds.filter((w) => !rooms.some((r) => r.wallIds.includes(w))) : []);
+    const openings = state.openings.filter((o) => gone.has(o.wallId)).map((o) => o.id);
+    if (gone.size) changes.push({ text: `Deleted walls ${[...gone].join(', ')}`, ids: [...gone] });
+    if (openings.length) changes.push({ text: `Deleted openings ${openings.join(', ')}`, ids: openings });
     return commit(
       state,
-      { ...state, rooms: state.rooms.filter((r) => r.id !== id), fixtures: state.fixtures.filter((f) => f.roomId !== id) },
+      {
+        ...state,
+        rooms,
+        fixtures: state.fixtures.filter((f) => f.roomId !== id),
+        walls: state.walls.filter((w) => !gone.has(w.id)),
+        openings: state.openings.filter((o) => !gone.has(o.wallId)),
+      },
       changes,
     );
   },

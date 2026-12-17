@@ -59,7 +59,7 @@ describe('action registry', () => {
       'delete_opening', 'set_roof', 'update_roof', 'remove_roof', 'add_stair', 'update_stair',
       'delete_stair', 'add_fixture', 'update_fixture', 'delete_fixture', 'add_column', 'update_column',
       'delete_column', 'add_railing', 'update_railing', 'delete_railing', 'add_chimney', 'update_chimney',
-      'delete_chimney', 'list_materials', 'apply_material', 'get_house', 'list_objects', 'validate_house',
+      'delete_chimney', 'list_materials', 'apply_material', 'apply_material_to_group', 'start_from_plan', 'get_house', 'list_objects', 'validate_house',
     ];
     expect(Object.keys(actions).sort()).toEqual([...names].sort());
     for (const a of Object.values(actions)) {

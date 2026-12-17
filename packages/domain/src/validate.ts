@@ -11,6 +11,7 @@ import {
 } from './geometry.ts';
 import { LIMITS, OPENING_MARGIN, allObjects, levelsByElevation, roofLevel } from './house.ts';
 import { openingClearanceIssue } from './openings.ts';
+import { roofArea } from './roof.ts';
 import type { ErrorCode, House, Id, Point2, Room, Wall } from './types.ts';
 
 export interface Issue {
@@ -19,7 +20,7 @@ export interface Issue {
   ids: Id[];
   field?: string;
   /** Names a rule added after houses were already being saved: edits must respect it, loading a saved house does not. */
-  rule?: 'opening-clearance' | 'fixture-overlap';
+  rule?: 'opening-clearance' | 'fixture-overlap' | 'chimney-over-house';
 }
 
 type Range = { min: number; max: number };
@@ -274,7 +275,7 @@ export function validateHouse(house: House): Issue[] {
 
   // Chimneys
   const roof = house.roofs[0];
-  const under = roof ? house.walls.filter((w) => w.levelId === roof.levelId) : [];
+  const area = roof ? roofArea(house, roof) : null;
   for (const c of house.chimneys) {
     for (const key of ['width', 'depth'] as const) {
       if (!within(c[key], LIMITS.chimneySize)) {
@@ -284,15 +285,19 @@ export function validateHouse(house: House): Issue[] {
     if (!within(c.height, LIMITS.chimneyHeight)) {
       add('out_of_range', `Chimney height must be ${LIMITS.chimneyHeight.min}–${LIMITS.chimneyHeight.max} m`, [c.id], 'height');
     }
-    if (under.length === 0) {
+    if (!area) {
       add('conflict', `Chimney ${c.id} needs a roof to stand on; set a roof first`, [c.id], 'position');
       continue;
     }
-    const xs = under.flatMap((w) => [w.start.x, w.end.x]);
-    const zs = under.flatMap((w) => [w.start.z, w.end.z]);
-    const [x0, x1, z0, z1] = [Math.min(...xs), Math.max(...xs), Math.min(...zs), Math.max(...zs)];
-    if (c.position.x - c.width / 2 < x0 - EPS || c.position.x + c.width / 2 > x1 + EPS || c.position.z - c.depth / 2 < z0 - EPS || c.position.z + c.depth / 2 > z1 + EPS) {
+    const { rects } = area;
+    const [x0, x1, z0, z1] = [Math.min(...rects.map((r) => r.x0)), Math.max(...rects.map((r) => r.x1)), Math.min(...rects.map((r) => r.z0)), Math.max(...rects.map((r) => r.z1))];
+    const over = (x: number, z: number) => rects.some((r) => x > r.x0 - EPS && x < r.x1 + EPS && z > r.z0 - EPS && z < r.z1 + EPS);
+    const [dx, dz] = [c.width / 2, c.depth / 2];
+    if (c.position.x - dx < x0 - EPS || c.position.x + dx > x1 + EPS || c.position.z - dz < z0 - EPS || c.position.z + dz > z1 + EPS) {
       add('out_of_range', `Chimney ${c.id} is outside the roof's footprint (x ${fmt(x0)}–${fmt(x1)}, z ${fmt(z0)}–${fmt(z1)})`, [c.id], 'position');
+    } else if (![[-dx, -dz], [dx, -dz], [dx, dz], [-dx, dz], [0, 0]].every(([ox, oz]) => over(c.position.x + ox!, c.position.z + oz!))) {
+      // The box around an L-shaped house holds ground the house does not cover.
+      add('out_of_range', `Chimney ${c.id} does not stand over the house; move it over a room`, [c.id], 'position', 'chimney-over-house');
     }
   }
 
