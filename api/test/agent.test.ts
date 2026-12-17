@@ -3,6 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Writable } from "node:stream";
 import { describe, expect, it } from "vitest";
+import { SYSTEM } from "../src/agent.js";
 import { buildApp } from "../src/app.js";
 import { DEFAULT_OPENAI_MODEL, loadConfig, loadOpenAIKey } from "../src/config.js";
 import { jwt, jwtKey } from "./clerk.js";
@@ -81,25 +82,33 @@ describe("POST /api/agent", () => {
         { id: "call_1", name: "add_wall", input: { start: { x: 0, z: 0 }, end: { x: 4, z: 0 } } },
         { id: "call_2", name: "add_wall", input: "{not json" },
       ] },
+      usage: { inputTokens: 0, cachedTokens: 0, outputTokens: 0 },
     });
     const { url, init } = fake.calls[0]!;
     expect(url).toBe("https://api.openai.com/v1/chat/completions");
     expect((init.headers as Record<string, string>).authorization).toBe(`Bearer ${KEY}`);
     const sent = JSON.parse(String(init.body));
     expect(sent.model).toBe(DEFAULT_OPENAI_MODEL);
-    expect(sent.tools).toHaveLength(36);
+    expect(sent.tools).toHaveLength(37);
+    expect(sent.max_completion_tokens).toBe(8000);
+    expect(sent).not.toHaveProperty("reasoning_effort");
     expect(sent.tools.map((t: { function: { name: string } }) => t.function.name)).toContain("add_wall");
-    expect(sent.messages[0].role).toBe("system");
-    expect(sent.messages[0].content).toContain("Ground floor");
-    expect(sent.messages[0].content).toContain("Selected: wall_1");
+    // The system message is the same every round, so the prompt cache holds; the house comes last.
+    expect(sent.messages[0]).toEqual({ role: "system", content: SYSTEM });
+    expect(sent.messages[0].content).not.toContain("level_1 level");
     expect(sent.messages[1]).toEqual({ role: "user", content: "Add a 4 m wall" });
+    expect(sent.messages).toHaveLength(3);
+    expect(sent.messages[2].role).toBe("user");
+    expect(sent.messages[2].content).toMatch(/^\[Housecrafter\] The house as it is now/);
+    expect(sent.messages[2].content).toContain('level_1 level "Ground floor"');
+    expect(sent.messages[2].content).toContain("Selected by the user: wall_1");
     expect(JSON.stringify(res.json())).not.toContain(KEY);
     await app.close();
   });
 
   it("maps a whole tool round back to OpenAI's shape", async () => {
-    const fake = fakeOpenAI(200, { choices: [{ message: { content: "Done." } }] });
-    const { app, post } = await setup({ OPENAI_API_KEY: KEY, OPENAI_MODEL: "gpt-test" }, fake);
+    const fake = fakeOpenAI(200, { choices: [{ message: { content: "Done." } }], usage: { prompt_tokens: 1200, completion_tokens: 30, prompt_tokens_details: { cached_tokens: 1024 } } });
+    const { app, post, logs } = await setup({ OPENAI_API_KEY: KEY, OPENAI_MODEL: "gpt-test", OPENAI_REASONING_EFFORT: "low", OPENAI_MAX_OUTPUT_TOKENS: "3000" }, fake);
     const res = await post({
       house: "",
       messages: [
@@ -108,14 +117,33 @@ describe("POST /api/agent", () => {
         { role: "tool", toolCallId: "c1", name: "add_wall", content: '{"ok":true}' },
       ],
     });
-    expect(res.json()).toEqual({ message: { role: "assistant", content: "Done." } });
+    expect(res.json()).toEqual({ message: { role: "assistant", content: "Done." }, usage: { inputTokens: 1200, cachedTokens: 1024, outputTokens: 30 } });
     const sent = JSON.parse(String(fake.calls[0]!.init.body));
     expect(sent.model).toBe("gpt-test");
-    expect(sent.messages.slice(2)).toEqual([
+    expect(sent.reasoning_effort).toBe("low");
+    expect(sent.max_completion_tokens).toBe(3000);
+    expect(sent.messages.slice(2, 4)).toEqual([
       { role: "assistant", content: null, tool_calls: [{ id: "c1", type: "function", function: { name: "add_wall", arguments: '{"a":1}' } }] },
       { role: "tool", tool_call_id: "c1", content: '{"ok":true}' },
     ]);
+    expect(sent.messages[4].content).toContain("an empty plot");
+    // What a round cost is logged as counts, never as text.
+    expect(logs.join("")).toMatch(/"inputTokens":1200,"cachedTokens":1024,"outputTokens":30,"msg":"agent round"/);
     await app.close();
+  });
+
+  it("runs nothing of a reply cut off at the output cap", async () => {
+    const fake = fakeOpenAI(200, { choices: [{ finish_reason: "length", message: { content: null, tool_calls: [{ id: "c1", type: "function", function: { name: "add_room", arguments: '{"rect":{"x":0' } }] } }] });
+    const { app, post } = await setup({ OPENAI_API_KEY: KEY }, fake);
+    const res = await post();
+    expect(res.statusCode).toBe(502);
+    expect(res.json().error.message).toMatch(/cut off/);
+    await app.close();
+  });
+
+  it("refuses a nonsensical output cap or reasoning effort at start", () => {
+    expect(() => loadConfig({ CLERK_JWT_KEY: jwtKey, OPENAI_MAX_OUTPUT_TOKENS: "many" })).toThrow(/OPENAI_MAX_OUTPUT_TOKENS/);
+    expect(() => loadConfig({ CLERK_JWT_KEY: jwtKey, OPENAI_REASONING_EFFORT: "very high!" })).toThrow(/OPENAI_REASONING_EFFORT/);
   });
 
   it.each([

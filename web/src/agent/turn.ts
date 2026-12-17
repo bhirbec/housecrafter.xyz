@@ -74,10 +74,13 @@ export function entries(messages: AgentMessage[]): Entry[] {
 }
 
 /** What a finished turn did not do, said by the editor and not by the model: refused edits and gaps it left. */
-export function shortfall(turn: Pick<TurnResult, "unresolved" | "gaps" | "notices">): Entry[] {
+export function shortfall(turn: Pick<TurnResult, "unresolved" | "gaps" | "notices"> & Partial<Pick<TurnResult, "stop" | "totals">>): Entry[] {
   const out: Entry[] = [];
+  if (turn.stop === "stalled") out.push({ kind: "error", text: "The agent kept sending an edit the house refuses, so it was stopped. What it did is kept; Undo removes it." });
   if (turn.unresolved.length) out.push({ kind: "undone", text: `Not done — the house refused: ${turn.unresolved.join("; ")}.` });
   if (turn.gaps.length) out.push({ kind: "undone", text: `Left to fix: ${turn.gaps.join("; ")}.` });
   if (turn.notices.length) out.push({ kind: "check", text: `Now in Checks: ${turn.notices.join("; ")}.` });
+  // Counted from the house, whatever the answer above says.
+  if (turn.totals && (turn.gaps.length || turn.unresolved.length)) out.push({ kind: "check", text: `The house now has ${turn.totals}.` });
   return out;
 }

@@ -14,6 +14,7 @@ import {
   frameToWorld,
   railingLayouts,
   startPoint,
+  wallFrame,
   wallLeaves,
   wallPieces,
   windowLayouts,
@@ -313,7 +314,22 @@ export function mountWalk(container: HTMLElement, house: House, options: WalkOpt
     for (const gable of solid.gables) {
       const wall = wallsById.get(gable.wallId ?? '');
       const side = gable.side ?? 'right';
-      addVisual(trianglesMesh(gable.triangles, lib.get(wall?.materials[side], defaultMaterial(side === 'left' ? 'wallLeft' : 'wallRight'))));
+      const mesh = trianglesMesh(gable.triangles, lib.get(wall?.materials[side], defaultMaterial(side === 'left' ? 'wallLeft' : 'wallRight')));
+      if (wall) {
+        // The wall's own UVs: metres along it from its start (mirrored on its left face) and up from its floor, so courses carry on.
+        const frame = wallFrame(wall, elevation.get(wall.levelId) ?? 0);
+        const inverse = place(new THREE.Object3D(), frame.origin, frame.rotationY);
+        inverse.updateMatrix();
+        inverse.matrix.invert();
+        const position = mesh.geometry.attributes.position as THREE.BufferAttribute;
+        const uv = mesh.geometry.attributes.uv as THREE.BufferAttribute;
+        const p = new THREE.Vector3();
+        for (let i = 0; i < position.count; i++) {
+          p.fromBufferAttribute(position, i).applyMatrix4(inverse.matrix);
+          uv.setXY(i, side === 'right' ? p.x : -p.x, p.y);
+        }
+      }
+      addVisual(mesh);
     }
   }
   for (const band of storeyBands(house)) {

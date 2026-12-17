@@ -1,12 +1,29 @@
-import { designWarnings, roomPolygon, summarize, validateHouse, wallSides, type ActionResult, type History, type House, type Id } from '@housecrafter/domain';
+import {
+  OUTDOORS,
+  boundaries,
+  designWarnings,
+  faceDirection,
+  roomPolygon,
+  summarize,
+  validateHouse,
+  type ActionError,
+  type ActionResult,
+  type History,
+  type House,
+  type Id,
+} from '@housecrafter/domain';
 import type { AgentMessage, AgentReply, AgentRequest, ToolCall, ToolResult } from './types.ts';
 
 // A finished house is some forty edits and a few repairs; MilliSketch's loop allows the same.
 export const MAX_ROUNDS = 24;
 /** How many times one turn sends the model back to refused edits or to gaps it left before taking its answer. */
 export const MAX_CORRECTIONS = 3;
+/** How many calls refused a second time, unchanged, end the turn: the model is going round in circles. */
+export const MAX_REPEATS = 3;
 // Refusals a retry on the right wall or offset can fix; a malformed call is not one of them.
 const RETRYABLE = new Set(['out_of_range', 'conflict', 'not_found']);
+/** Opens every message the loop writes to the model on the person's behalf. */
+const CHECK = '[Housecrafter check]';
 
 export interface TurnOptions {
   history: History;
@@ -23,8 +40,8 @@ export interface TurnOptions {
 export interface TurnResult {
   /** The whole conversation, this turn's messages included. */
   messages: AgentMessage[];
-  /** `done`: the model answered without tool calls; `max_rounds`: cut off; `error`: `send` failed. */
-  stop: 'done' | 'max_rounds' | 'error';
+  /** `done`: the model answered without tool calls; `max_rounds`: cut off; `stalled`: it kept sending calls the house had refused; `error`: `send` failed. */
+  stop: 'done' | 'max_rounds' | 'stalled' | 'error';
   error?: string;
   /** Ids the last successful edit selected, for the view to highlight. */
   select?: Id[];
@@ -34,25 +51,61 @@ export interface TurnResult {
   gaps: string[];
   /** After any other request: what the edit newly opened in the house's checks, for the person to know, not a failure. */
   notices: string[];
+  /** What the house holds after the turn, counted from the house itself. */
+  totals: string;
 }
 
 const n = (v: number) => String(Number(v.toFixed(2)));
 
+const plural = (count: number, one: string, many = `${one}s`) => `${count} ${count === 1 ? one : many}`;
+
+/** What the house holds, in one line: the figures an honest answer is checked against. */
+export function houseTotals(house: House): string {
+  if (house.walls.length === 0 && house.rooms.length === 0) return 'an empty plot';
+  const usages = new Map<string, number>();
+  for (const r of house.rooms) usages.set(r.usage, (usages.get(r.usage) ?? 0) + 1);
+  const sides = new Map(boundaries(house).map((b) => [b.wall.id, b.sides]));
+  const doors = house.openings.filter((o) => o.kind === 'door');
+  const entries = doors.filter((d) => {
+    const s = sides.get(d.wallId);
+    return s !== undefined && (s[0] === null) !== (s[1] === null);
+  });
+  const parts = [
+    plural(house.levels.filter((l) => house.walls.some((w) => w.levelId === l.id)).length, 'storey'),
+    `${plural(house.rooms.length, 'room')}${house.rooms.length ? ` (${[...usages].map(([usage, count]) => `${count} ${usage}`).join(', ')})` : ''}`,
+    `${plural(doors.length, 'door')}${doors.length ? ` (${entries.length} from outdoors)` : ''}`,
+    plural(house.openings.length - doors.length, 'window'),
+    plural(house.fixtures.length, 'fixture'),
+    house.roofs[0] ? `a ${house.roofs[0].shape} roof` : 'no roof',
+  ];
+  if (house.stairs.length) parts.push(plural(house.stairs.length, 'stair'));
+  if (house.chimneys.length) parts.push(plural(house.chimneys.length, 'chimney'));
+  return parts.join(', ');
+}
+
 /**
- * The house as the model sees it every round, one object per line. Walls carry their ends, length
- * and the rooms either side, openings their wall and span, rooms their extent and walls: `add_room` splits shared
- * walls, so an id the model remembers from an earlier round can be a shorter piece by now.
+ * The house as the model sees it every round, one object per line. Walls carry their ends, length,
+ * the rooms either side and, on an outdoor wall, the side of the house they are on; openings their
+ * wall and span; rooms their extent, floor area and what they touch. `add_room` splits shared walls,
+ * so an id the model remembers from an earlier round can be a shorter piece by now.
  */
 export function houseSummary(history: History): string {
   const house = history.state;
+  const edges = boundaries(house);
+  const sides = new Map(edges.map((b) => [b.wall.id, b.sides]));
+  const label = (id: Id | null) => id ?? OUTDOORS;
   const detail = (id: Id): string => {
     const w = house.walls.find((x) => x.id === id);
     if (w) {
       const length = Math.hypot(w.end.x - w.start.x, w.end.z - w.start.z);
-      const [left, right] = wallSides(house, w).map((id) => id ?? 'outdoors');
+      const [left, right] = sides.get(w.id) ?? [null, null];
       // Which rooms a wall separates is what "a door between A and B" and "a window in an exterior wall" turn on.
-      const sides = left === 'outdoors' && right === 'outdoors' ? '' : `, between ${left} (left) and ${right} (right)`;
-      return ` from (${n(w.start.x)}, ${n(w.start.z)}) to (${n(w.end.x)}, ${n(w.end.z)}), length ${n(length)} m${sides}`;
+      let between = '';
+      if (left !== null || right !== null) {
+        between = `, between ${label(left)} (left) and ${label(right)} (right)`;
+        if (left === null || right === null) between += `, ${faceDirection(w, left === null ? 'left' : 'right')} of the house`;
+      }
+      return ` from (${n(w.start.x)}, ${n(w.start.z)}) to (${n(w.end.x)}, ${n(w.end.z)}), length ${n(length)} m${between}`;
     }
     const o = house.openings.find((x) => x.id === id);
     if (o) return ` in ${o.wallId} at ${n(o.offset)}–${n(o.offset + o.width)} m from its start, ${n(o.width)} × ${n(o.height)} m`;
@@ -60,7 +113,14 @@ export function houseSummary(history: History): string {
     if (r) {
       const poly = roomPolygon(house, r) ?? [];
       const span = (k: 'x' | 'z') => (poly.length ? `${k} ${n(Math.min(...poly.map((p) => p[k])))}–${n(Math.max(...poly.map((p) => p[k])))}` : '');
-      return ` ${span('x')} ${span('z')} walls ${r.wallIds.join(', ')}`.replace(/ +/g, ' ');
+      const area = Math.abs(poly.reduce((sum, p, i) => sum + p.x * poly[(i + 1) % poly.length]!.z - poly[(i + 1) % poly.length]!.x * p.z, 0)) / 2;
+      const touches = new Set<string>();
+      for (const { sides: [left, right] } of edges) {
+        if (left === r.id) touches.add(label(right));
+        if (right === r.id) touches.add(label(left));
+      }
+      touches.delete(r.id);
+      return ` ${span('x')} ${span('z')}, ${n(area)} m², touches ${[...touches].join(', ') || 'nothing'}`.replace(/ +/g, ' ');
     }
     const f = house.fixtures.find((x) => x.id === id);
     if (f) return ` in ${f.roomId} at (${n(f.position.x)}, ${n(f.position.z)}), ${n(f.size.width)} × ${n(f.size.depth)} m, turned ${n(f.rotation)}°`;
@@ -72,9 +132,10 @@ export function houseSummary(history: History): string {
     return rail ? ` from (${n(rail.start.x)}, ${n(rail.start.z)}) to (${n(rail.end.x)}, ${n(rail.end.z)})` : '';
   };
   const lines = summarize(house).map((o) => `${o.id} ${o.type} "${o.label}"${o.levelId && o.type !== 'level' ? ` on ${o.levelId}` : ''}${detail(o.id)}`);
+  lines.push('', `Totals: ${houseTotals(house)}.`);
   // What the house still lacks goes with it every round, so the model sees a gap close instead of learning of it at the end.
   const gaps = houseGaps(house);
-  if (gaps.length) lines.push('', 'Open checks:', ...gaps.map((g) => `- ${g}`));
+  lines.push(gaps.length ? 'Open checks:' : 'Open checks: none.', ...gaps.map((g) => `- ${g.text}`));
   return lines.join('\n');
 }
 
@@ -95,10 +156,22 @@ function execute(history: History, call: ToolCall): ToolResult {
   }
 }
 
-/** Broken invariants and design gaps of the house, as sentences. */
-function houseGaps(house: House): string[] {
-  return [...validateHouse(house).map((i) => i.message), ...designWarnings(house).map((w) => w.message)];
+interface Gap {
+  kind: string;
+  text: string;
 }
+
+/** Broken invariants and design gaps of the house. */
+function houseGaps(house: House): Gap[] {
+  return [...validateHouse(house).map((i) => ({ kind: 'issue', text: i.message })), ...designWarnings(house).map((w) => ({ kind: w.kind, text: w.message }))];
+}
+
+/**
+ * Gaps an edit can open without having been asked to: a window left between two rooms by a room added
+ * beside it, a new room with no door. A WC put in a bedroom or a room made small is what was asked
+ * for, and is only noted.
+ */
+const COLLATERAL = new Set(['issue', 'interior_window', 'room_without_door', 'unreachable_room', 'passage_room', 'no_entry_door', 'room_overlap', 'room_without_window', 'room_without_fixture', 'detached_room']);
 
 /**
  * A request for a house, as opposed to one edit of it: only then is a room left without a door or a
@@ -111,22 +184,29 @@ function wantsWholeHouse(house: House, prompt: string): boolean {
 /**
  * Runs one agent turn: asks the model, runs each tool call it returns through the domain actions,
  * hands the results (refusals included) back, and repeats until it answers in plain text. An answer
- * is not taken while a refused edit is unresolved or, on a whole-house request, the turn left a gap
- * in the house: the model is sent back to it, at most `MAX_CORRECTIONS` times. Every edit of the
- * turn is one undo step.
+ * is not taken while a refused edit is unresolved or the turn left a gap in the house: the model is
+ * sent back to it, at most `MAX_CORRECTIONS` times on a whole-house request and once on an edit. An
+ * empty reply is not an answer, and a turn that keeps sending a refused call unchanged is stopped.
+ * Every edit of the turn is one undo step.
  */
 export async function runTurn(options: TurnOptions): Promise<TurnResult> {
   const { history, send, selection } = options;
   const maxRounds = options.maxRounds ?? MAX_ROUNDS;
   const messages: AgentMessage[] = [...options.messages, { role: 'user', content: options.prompt }];
   const before = history.state;
-  const known = new Set(houseGaps(before));
+  const known = new Set(houseGaps(before).map((g) => g.text));
   const whole = wantsWholeHouse(before, options.prompt);
   let select: Id[] | undefined;
   // Refusals no later call of the same action has made good, oldest first.
   let pending: { name: string; text: string; retryable: boolean }[] = [];
+  // Every refused call of the turn, by name and input, with the reason it was given.
+  const refusedCalls = new Map<string, string>();
   let corrections = 0;
-  const newGaps = () => (history.state === before ? [] : houseGaps(history.state).filter((g) => !known.has(g)));
+  let repeats = 0;
+  let empty = false;
+  let sideEffectsShown = false;
+  const opened = () => (history.state === before ? [] : houseGaps(history.state).filter((g) => !known.has(g.text)));
+  const newGaps = () => opened().map((g) => g.text);
   const finish = (stop: TurnResult['stop'], error?: string): TurnResult => ({
     messages,
     stop,
@@ -135,7 +215,9 @@ export async function runTurn(options: TurnOptions): Promise<TurnResult> {
     unresolved: pending.map((p) => p.text),
     gaps: whole ? newGaps() : [],
     notices: whole ? [] : newGaps(),
+    totals: houseTotals(history.state),
   });
+  const sendBack = (content: string) => messages.push({ role: 'user', content: `${CHECK} ${content}` });
 
   history.beginGroup();
   try {
@@ -151,36 +233,67 @@ export async function runTurn(options: TurnOptions): Promise<TurnResult> {
       messages.push(reply.message);
       const calls = reply.message.toolCalls ?? [];
       if (calls.length === 0) {
+        if (!reply.message.content.trim()) {
+          // Seen from the model on an empty plot: no call and no words. Taken as an answer, it ended the turn with nothing built.
+          if (empty) return finish('error', 'The model answered with nothing twice.');
+          empty = true;
+          sendBack('Your reply was empty. Call the tools the request needs, or say in words what cannot be done.');
+          continue;
+        }
         // An answer that already says what was not done is the honest end of the turn: pressing it to retry
         // got a 1.2 m door passed off as the 5 m one that was asked for.
         const admitted = /\bnot done\b/i.test(reply.message.content);
         const refused = admitted ? [] : pending.filter((p) => p.retryable);
-        const gaps = refused.length || !whole ? [] : newGaps();
+        // An edit is shown what it newly opened once, to mend or to own; a whole house is held to all of it.
+        const gaps = refused.length || admitted || (!whole && sideEffectsShown) ? [] : opened().filter((g) => whole || COLLATERAL.has(g.kind)).map((g) => g.text);
         if ((refused.length === 0 && gaps.length === 0) || corrections >= MAX_CORRECTIONS) return finish('done');
         corrections++;
-        messages.push({
-          role: 'user',
-          content: refused.length
-            ? `[Housecrafter check] Your last tool round left ${refused.length} refused edit(s) unresolved: ${refused.map((p) => p.text).join('; ')}. The house list has every wall's real ends and length. Retry each on a wall piece it fits, or say exactly which could not be done and why. Do not offer to continue later.`
-            : `[Housecrafter check] The house you edited still has ${gaps.length} gap(s): ${gaps.join('; ')}. Fix each with the tools, using ids from the current house list; if one cannot be fixed, say exactly which and why. Do not say the house is finished while any remains.`,
-        });
+        if (refused.length) {
+          sendBack(
+            `Your last tool round left ${refused.length} refused edit(s) unresolved: ${refused.map((p) => p.text).join('; ')}. The house list has every wall's real ends and length and what each room touches. Retry each where it fits (add_door with between, add_window with roomId find the wall for you), or say exactly which could not be done and why. Do not offer to continue later.`,
+          );
+        } else if (whole) {
+          sendBack(
+            `The house you edited still has ${gaps.length} gap(s): ${gaps.join('; ')}. Fix each with the tools, using ids from the current house list; if one cannot be fixed, say exactly which and why. Do not say the house is finished while any remains.`,
+          );
+        } else {
+          sideEffectsShown = true;
+          sendBack(
+            `Your edit newly opened ${gaps.length} item(s) in the house's checks: ${gaps.join('; ')}. Mend what your edit caused (a window left between two rooms is moved to an outdoor wall or deleted; a room cut off gets a door). If one is exactly what was asked for, leave it and say so in your answer.`,
+          );
+        }
         // Named once: a refusal the model answers in words instead of retrying stays in `pending` for the report.
         pending = pending.map((p) => ({ ...p, retryable: false }));
         continue;
       }
       for (const call of calls) {
-        const result = execute(history, call);
-        if (!result.ok) pending.push({ name: call.name, text: `${call.name} ${result.error.message}`, retryable: RETRYABLE.has(result.error.code) });
-        else if (result.changes.length) {
+        let result = execute(history, call);
+        if (!result.ok) {
+          const key = `${call.name} ${JSON.stringify(call.input)}`;
+          const text = `${call.name} ${result.error.message}`;
+          if (refusedCalls.get(key) === result.error.message) {
+            repeats++;
+            result = { ok: false, error: { ...result.error, message: `${result.error.message} (refused before and sent again unchanged: change the call, or say what was not done)` } };
+          } else if (!pending.some((p) => p.text === text)) {
+            pending.push({ name: call.name, text, retryable: RETRYABLE.has(result.error.code) });
+          }
+          refusedCalls.set(key, refusedCalls.get(key) ?? errorText(result.error));
+        } else if (result.changes.length) {
           const made = pending.findIndex((p) => p.name === call.name);
           if (made >= 0) pending.splice(made, 1);
         }
         if (result.ok && result.select) select = result.select;
         messages.push({ role: 'tool', toolCallId: call.id, name: call.name, content: JSON.stringify(result) });
       }
+      if (repeats >= MAX_REPEATS) return finish('stalled');
     }
     return finish('max_rounds');
   } finally {
     history.endGroup();
   }
+}
+
+/** The house's own reason for a refusal, without what the loop adds to it. */
+function errorText(error: ActionError): string {
+  return error.message.replace(/ \(refused before and sent again unchanged.*$/, '');
 }

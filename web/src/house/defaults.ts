@@ -34,9 +34,10 @@ function facesRoom(house: House, wall: Wall, side: "left" | "right"): boolean {
 
 /**
  * The `apply_material` inputs that give surfaces created between `before` and `after` their starting
- * material: plaster on wall sides facing a room, brick outdoors, wood floors, doors and frames, roof
- * tiles, and each new fixture, column, railing or chimney its own. A new room also turns its walls'
- * inner sides that still carry the façade default to plaster.
+ * material: plaster on wall sides facing a room, brick outdoors, wood floors (tiles in a bathroom or a
+ * kitchen, concrete in a garage), doors and frames, roof tiles (ballast on a flat roof), and each new
+ * fixture, column, railing or chimney its own. A new room also turns its walls' inner sides that still
+ * carry the façade default to plaster.
  */
 export function defaultMaterials(before: House, after: House, catalogue: MaterialCatalogue): MaterialInput[] {
   const out: MaterialInput[] = [];
@@ -66,10 +67,10 @@ export function defaultMaterials(before: House, after: House, catalogue: Materia
     }
   }
   for (const room of newRooms) {
-    add(room.id, "roomFloor", room.floorMaterial);
+    add(room.id, "roomFloor", room.floorMaterial, "roomFloor", room.usage);
     add(room.id, "roomCeiling", room.ceilingMaterial);
   }
-  for (const roof of fresh(after.roofs, before.roofs)) add(roof.id, "roof", roof.material);
+  for (const roof of fresh(after.roofs, before.roofs)) add(roof.id, "roof", roof.material, "roof", roof.shape);
   for (const stair of fresh(after.stairs, before.stairs)) add(stair.id, "stair", stair.material);
   for (const f of fresh(after.fixtures, before.fixtures)) add(f.id, "fixture", f.material, "fixture", f.kind);
   for (const c of fresh(after.columns, before.columns)) add(c.id, "column", c.material);

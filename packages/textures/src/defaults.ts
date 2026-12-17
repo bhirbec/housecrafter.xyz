@@ -19,15 +19,19 @@ export const DEFAULT_MATERIALS: Record<SurfaceSlot, string> = {
 /** A wall side facing outdoors starts with this instead of plaster. */
 export const FACADE_MATERIAL = 'Bricks105';
 
-// Stone worktops, painted cabinets and timber fences; everything else takes its slot's default.
-const BY_KIND: Record<string, string> = {
-  countertop: 'Marble012',
-  sink: 'Marble012',
-  cabinet: 'PaintedWood009C',
-  fence: 'PaintedWood009C',
+// What a surface starts with when its object's kind calls for something other than its slot's default:
+// stone worktops, painted cabinets, timber fences, tiled wet rooms, a concrete garage floor, ballast on a flat roof.
+const BY_KIND: Partial<Record<SurfaceSlot, Record<string, string>>> = {
+  fixture: { countertop: 'Marble012', sink: 'Marble012', cabinet: 'PaintedWood009C' },
+  railing: { fence: 'PaintedWood009C' },
+  roomFloor: { bathroom: 'Tiles071', kitchen: 'Tiles141', garage: 'Concrete048' },
+  roof: { flat: 'Gravel035' },
 };
 
-/** The default material of `slot`; `kind` is the fixture's or railing's kind, where the default depends on it. */
+/**
+ * The default material of `slot`; `kind` is what the default can depend on: a fixture's or railing's
+ * kind, a room's usage for its floor, a roof's shape.
+ */
 export function defaultMaterial(slot: SurfaceSlot, kind?: string): string {
-  return ((slot === 'fixture' || slot === 'railing') && kind && BY_KIND[kind]) || DEFAULT_MATERIALS[slot];
+  return (kind && BY_KIND[slot]?.[kind]) || DEFAULT_MATERIALS[slot];
 }

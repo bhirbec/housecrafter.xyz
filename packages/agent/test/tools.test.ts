@@ -10,5 +10,5 @@ it('api/src/agent-tools.json is the domain registry (npm run export-tools rewrit
   const tools = `${JSON.stringify(functionTools(createActions()), null, 2)}\n`;
   if (process.env.UPDATE_TOOLS) writeFileSync(file, tools);
   expect(readFileSync(file, 'utf8')).toBe(tools);
-  expect(JSON.parse(tools)).toHaveLength(36);
+  expect(JSON.parse(tools)).toHaveLength(37);
 });

@@ -126,8 +126,20 @@ export function buildHouse(house: House, catalogue: MaterialCatalogue, options: 
     for (const g of s.gables) {
       const wall = house.walls.find((w) => w.id === g.wallId);
       const slot = g.side === "left" ? "wallLeft" : "wallRight";
-      const face = meshOf(g.triangles, mat(slot, wall?.materials[g.side ?? "right"], undefined, { side: THREE.DoubleSide }));
-      group.add(wall ? tag(face, wall.id, slot) : tag(face, r.id));
+      const material = mat(slot, wall?.materials[g.side ?? "right"], undefined, { side: THREE.DoubleSide });
+      if (!wall) {
+        group.add(tag(meshOf(g.triangles, material), r.id));
+        continue;
+      }
+      // Drawn in the wall's own frame, as the wall is, so its brick courses carry on up the gable.
+      const frame = new THREE.Group();
+      frame.position.set(wall.start.x, elevation(wall.levelId), wall.start.z);
+      frame.rotation.y = Math.atan2(-(wall.end.z - wall.start.z), wall.end.x - wall.start.x);
+      frame.updateMatrix();
+      const inverse = frame.matrix.clone().invert();
+      const local = g.triangles.map((t) => t.map((p) => new THREE.Vector3(...p).applyMatrix4(inverse).toArray()) as Triangle);
+      frame.add(tag(meshOf(local, material), wall.id, slot));
+      group.add(frame);
     }
   }
   if (!options.plan) {

@@ -1,6 +1,6 @@
 import { History, createActions, createHouse, validateHouse } from '@housecrafter/domain';
 import { describe, expect, it } from 'vitest';
-import { MAX_CORRECTIONS, runTurn, type AgentReply, type AgentRequest, type ToolCall } from '../src/index.ts';
+import { MAX_CORRECTIONS, MAX_REPEATS, houseSummary, houseTotals, runTurn, type AgentReply, type AgentRequest, type ToolCall } from '../src/index.ts';
 
 const actions = createActions();
 
@@ -202,5 +202,91 @@ describe('runTurn', () => {
     expect(requests).toHaveLength(MAX_CORRECTIONS + 2);
     expect(turn.stop).toBe('done');
     expect(turn.gaps).toEqual(['No entry door: no door leads from outdoors into a ground-floor room', 'Hut (room_1) has no door', 'The house has no roof']);
+  });
+
+  it('does not take an empty reply for an answer: it asks once more, then gives up', async () => {
+    const history = new History(actions, createHouse());
+    const { send, requests } = scripted([
+      { role: 'assistant', content: '' },
+      { role: 'assistant', content: '', toolCalls: [call('c1', 'add_wall', wall)] },
+      { role: 'assistant', content: 'One wall. Not done: the rest of the house.' },
+    ]);
+    const turn = await runTurn({ history, messages: [], prompt: 'Build a house', send });
+    expect(requests[1]!.messages.at(-1)).toMatchObject({ role: 'user', content: expect.stringContaining('Your reply was empty') });
+    expect(turn.stop).toBe('done');
+    expect(history.state.walls).toHaveLength(1);
+
+    const silent = await runTurn({ history: new History(actions, createHouse()), messages: [], prompt: 'Build a house', send: scripted([{ role: 'assistant', content: ' ' }, { role: 'assistant', content: '' }]).send });
+    expect(silent).toMatchObject({ stop: 'error', error: 'The model answered with nothing twice.' });
+  });
+
+  it('stops a turn that keeps sending a refused call unchanged, and reports the refusal once', async () => {
+    const history = new History(actions, createHouse());
+    history.apply('add_room', { rect: { x: 0, z: 0, width: 4, depth: 4 } });
+    const again = () => ({ role: 'assistant' as const, content: '', toolCalls: [call('c', 'add_door', { wallId: 'wall_1', offset: 3.9 })] });
+    const { send, requests } = scripted(Array.from({ length: MAX_REPEATS + 2 }, again));
+    const turn = await runTurn({ history, messages: [], prompt: 'A door at the end of wall_1', send });
+    expect(turn.stop).toBe('stalled');
+    // The first refusal, then MAX_REPEATS of the same call sent again.
+    expect(requests).toHaveLength(MAX_REPEATS + 1);
+    expect(turn.unresolved).toHaveLength(1);
+    expect(turn.unresolved[0]).toMatch(/^add_door Opening door_1 spans/);
+    const results = turn.messages.filter((m) => m.role === 'tool').map((m) => JSON.parse(m.content).error.message as string);
+    expect(results[0]).not.toMatch(/refused before/);
+    expect(results[1]).toMatch(/\(refused before and sent again unchanged: change the call, or say what was not done\)$/);
+    expect(history.state.openings).toEqual([]);
+  });
+
+  it('shows an edit what it newly opened in the checks, once, and takes the answer after that', async () => {
+    const start = () => {
+      const history = new History(actions, createHouse());
+      history.apply('add_room', { name: 'Living room', usage: 'living', rect: { x: 0, z: 0, width: 6, depth: 4 } });
+      history.apply('add_window', { roomId: 'room_1', side: 'right' });
+      return history;
+    };
+    const garage = call('c1', 'add_room', { name: 'Garage', usage: 'garage', rect: { x: 6, z: 0, width: 3, depth: 4 } });
+
+    const mended = start();
+    const first = scripted([
+      { role: 'assistant', content: '', toolCalls: [garage] },
+      { role: 'assistant', content: 'The garage is on the right.' },
+      { role: 'assistant', content: '', toolCalls: [call('c2', 'delete_opening', { id: 'window_1' }), call('c3', 'add_door', { between: ['room_1', 'room_2'] }), call('c4', 'add_window', { roomId: 'room_1' })] },
+      { role: 'assistant', content: 'The garage is on the right, with a door from the living room; the window that wall had is gone.' },
+    ]);
+    const turn = await runTurn({ history: mended, messages: [], prompt: 'Add a garage on the right', send: first.send });
+    expect(first.requests[2]!.messages.at(-1)).toMatchObject({
+      role: 'user',
+      content: expect.stringMatching(/Your edit newly opened 3 item\(s\) in the house's checks: Window window_1 on wall_\d+ is in an interior wall.*Garage \(room_2\) has no door; Living room \(room_1\) has no window/),
+    });
+    expect(turn).toMatchObject({ stop: 'done', notices: [] });
+    expect(mended.state.openings.map((o) => o.kind)).toEqual(['door', 'window']);
+
+    // Left as it is, with a reason: asked once, not pressed.
+    const left = start();
+    const second = scripted([
+      { role: 'assistant', content: '', toolCalls: [garage] },
+      { role: 'assistant', content: 'The garage is on the right.' },
+      { role: 'assistant', content: 'The garage is on the right. I left the window: it now looks into the garage.' },
+    ]);
+    const kept = await runTurn({ history: left, messages: [], prompt: 'Add a garage on the right', send: second.send });
+    expect(second.requests).toHaveLength(3);
+    expect(kept.stop).toBe('done');
+    expect(kept.notices).toHaveLength(3);
+  });
+
+  it('lists the house with its totals, the side of the house each outdoor wall is on and what each room touches', () => {
+    const history = new History(actions, createHouse());
+    expect(houseTotals(history.state)).toBe('an empty plot');
+    history.apply('add_room', { name: 'Living room', usage: 'living', rect: { x: 0, z: 0, width: 6, depth: 4 } });
+    history.apply('add_room', { name: 'Kitchen', usage: 'kitchen', rect: { x: 6, z: 0, width: 3, depth: 4 } });
+    history.apply('add_door', { between: ['room_1', 'outdoors'], side: 'front' });
+    history.apply('add_window', { roomId: 'room_2' });
+    history.apply('set_roof', { shape: 'hip' });
+    const list = houseSummary(history);
+    expect(list).toMatch(/room_1 room "Living room \(living\)" on level_1 x 0–6 z 0–4, 24 m², touches outdoors, room_2\n/);
+    expect(list).toMatch(/wall_3 wall "wall" on level_1 from \(6, 4\) to \(0, 4\), length 6 m, between outdoors \(left\) and room_1 \(right\), front of the house/);
+    expect(list).toContain('Totals: 1 storey, 2 rooms (1 living, 1 kitchen), 1 door (1 from outdoors), 1 window, 0 fixtures, a hip roof.');
+    expect(list).toContain('Open checks:\n- Kitchen (room_2) has no door');
+    expect(houseTotals(history.state)).toMatch(/^1 storey, 2 rooms/);
   });
 });
