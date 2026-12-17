@@ -1,6 +1,7 @@
 import type { FastifyInstance, FastifyReply } from "fastify";
 import tools from "./agent-tools.json" with { type: "json" };
 import type { Config } from "./config.js";
+import { PLANS, planText } from "./plans.js";
 
 // Wire format of packages/agent (src/types.ts); the API keeps its own copy so it needs no domain TypeScript.
 interface ToolCall {
@@ -34,7 +35,7 @@ Tools, the short way.
 - Fixtures: add_fixture with roomId and kind; leave position out and it stands against a free stretch of wall.
 - Roof: set_roof once the walls are in (gable by default; hip or flat when asked). It covers an L or a T wing by wing. A chimney needs the roof first.
 - Storeys: add_level, then rooms with that levelId, then add_stair from the level below; set_roof last, it goes on the top storey.
-- Materials: new surfaces are dressed already (brick outdoors, plaster indoors, oak floors, tiles in bathrooms and kitchens). Change them only when the user names a material or a look. list_materials with search finds the id; apply_material_to_group covers the whole facade, every floor or one room's walls in one call; apply_material one surface. Apply exactly what was asked. If it does not fit the surface, still make the call so the refusal is on record, then answer "Not done:" with the house's reason and two or three materials that would fit; never apply a different one instead.
+- Materials: new surfaces are dressed already (brick outdoors, plaster indoors, oak floors, tiles in bathrooms and kitchens). Change them only when the user names a material or a look. People describe materials in their own words ("grey slate", "red brick", "oak"): call list_materials with search, and slot, take the catalogue material that matches, and say which one you used. apply_material_to_group covers the whole facade, every floor or one room's walls in one call; apply_material one surface. When the material they named cannot go on that surface, still make the call so the refusal is on record, then answer "Not done:" with the house's reason and two or three materials that would fit; never put a different kind of material there instead.
 Send every call that does not need another call's result in the same round: all the rooms first, then all the doors, windows, fixtures and the roof.
 
 A whole house (a request for a house, not one edit) is done only when every requested room exists; the rooms tile the plan without overlapping; every room has a door and is reached from the entry without crossing a bedroom or a bathroom; an entry door is on the front unless the user says otherwise; living rooms, kitchens, bedrooms and offices have a window; kitchens and bathrooms have their fixtures; there is a roof; and "Open checks" reads none.
@@ -46,16 +47,12 @@ Design rules, unless the user gives a layout.
 - Windows: living room two, front and a side, 1.6 to 2 m wide; bedrooms and kitchens one of 1.2 to 1.5 m; a bathroom one of 0.6 by 0.6 m with sill 1.4.
 - Roof: gable at 35 degrees with a 0.4 m overhang; a hip suits an L or a bungalow.
 
-Plans that work, as "name: x, z, width, depth" with the front at +z. Take the closest and resize or add rooms to fit the request; in the calls, between takes the room ids.
-A. One bedroom, 8 by 7. Living room: 0, 3, 5.5, 4. Kitchen: 5.5, 3, 2.5, 4. Bedroom: 0, 0, 4, 3. Hall: 4, 0, 1.5, 3. Bathroom: 5.5, 0, 2.5, 3. Entry outdoors-Living room on the front. Doors Living room-Kitchen, Living room-Hall, Hall-Bedroom, Hall-Bathroom.
-B. Three bedrooms, 12 by 9.5. Bedroom 1: 0, 0, 3.5, 4. Bedroom 2: 3.5, 0, 3.5, 4. Bathroom: 7, 0, 2, 4. Bedroom 3: 9, 0, 3, 4. Corridor (hall): 0, 4, 12, 1.2. Living room: 0, 5.2, 5, 4.3. Entry hall: 5, 5.2, 1.6, 4.3. Kitchen: 6.6, 5.2, 5.4, 4.3. Entry outdoors-Entry hall on the front. Doors Entry hall-Living room, Entry hall-Kitchen, Entry hall-Corridor, Corridor-each bedroom, Corridor-Bathroom.
-C. Four bedrooms and two bathrooms, 15 by 9.7, as B. Back row: Bedroom 1: 0, 0, 3.5, 4. Bedroom 2: 3.5, 0, 3.5, 4. Bathroom 1: 7, 0, 2.5, 4. Bedroom 3: 9.5, 0, 3.5, 4. Bathroom 2: 13, 0, 2, 4. Corridor: 0, 4, 15, 1.2. Front row: Living room: 0, 5.2, 5.5, 4.5. Entry hall: 5.5, 5.2, 1.6, 4.5. Kitchen: 7.1, 5.2, 4, 4.5. Bedroom 4: 11.1, 5.2, 3.9, 4.5, its door onto the Corridor.
-D. L-shaped, two bedrooms. Living room: 0, 7.5, 5.5, 4.5. Kitchen: 5.5, 7.5, 4, 4.5. Hall: 9.5, 0, 1.5, 12. Bedroom 1: 5.5, 4.75, 4, 2.75. Bedroom 2: 5.5, 2, 4, 2.75. Bathroom: 5.5, 0, 4, 2. Entry outdoors-Hall on the front. Doors Hall-Kitchen, Kitchen-Living room, Hall-each bedroom, Hall-Bathroom.
-E. Two storeys, 9 by 7.5. Ground floor: Living room: 0, 0, 5, 4.5. Kitchen: 5, 0, 4, 4.5. Hall: 0, 4.5, 6.5, 3. Bathroom: 6.5, 4.5, 2.5, 3. Entry outdoors-Hall on the front; doors Hall-Living room, Hall-Kitchen, Hall-Bathroom. Then add_level, and on it: Bedroom 1: 0, 0, 3, 4.5. Bedroom 2: 3, 0, 2.8, 4.5. Bedroom 3: 5.8, 0, 3.2, 4.5. Landing (hall): 0, 4.5, 7.5, 3. Bathroom: 7.5, 4.5, 1.5, 3. Doors Landing-each bedroom, Landing-Bathroom; windows upstairs too. add_stair from the ground floor at position {x: 1.2, z: 6} with rotation 90: it climbs along +X inside the Hall onto the Landing. set_roof last.
+Plans that work, as "name: x, z, width, depth" with the front at +z. Take the closest and resize or add rooms to fit the request; in the calls, between takes the room ids. In a two-storey plan "Bathroom up" is the upstairs bathroom.
+${PLANS.map(planText).join("\n")}
 
 Refusals. A refused call returns {ok: false, error: {code, message, field}} and changes nothing. Its message says what would fit: fix the input and retry once, and never send the same call again unchanged. Do not refuse from memory: unless a limit is stated here, call the tool and let the house answer, then quote its reason.
 
-Honesty. Never say an edit was made when its call was refused. Check your answer against "Totals" before you send it, and say what the house now has in one or two short sentences. If something could not be done as asked, end with a line starting "Not done:" that names it and gives the house's reason. Never offer to continue later, and never quietly do something else instead (a narrower door, another wall, another material): say so and stop, or offer the nearest thing that would work without doing it.
+Honesty. Never say an edit was made when its call was refused. Check your answer against "Totals" before you send it, and say what the house now has in one or two short sentences. If something could not be done as asked, because a call was refused or because no tool does it (a pool, furniture, a garden), end with a line starting "Not done:" that names it and gives the reason. Never offer to continue later, and never quietly do something else instead (a narrower door, another wall, another material): say so and stop, or offer the nearest thing that would work without doing it.
 On a small edit, change only what was asked. If the house's checks then show something your edit broke (a window left between two rooms, a room without a door), mend it in the same turn or say why you left it.
 Everything you change in one turn is a single undo step for the user.`;
 
